@@ -413,6 +413,7 @@ let projectiles = [];
 let isCraftingOpen = false;
 let currentCraftTab = 'basic';
 let selectedRecipeIdx = -1;
+let shownRecipeDetail = "";
 let isMerchantOpen = false;
 let currentMerchantItem = null;
 
@@ -2276,7 +2277,8 @@ function saveGame() {
         msg.style.display = 'block'; 
         setTimeout(() => msg.style.display = 'none', 1500); 
     } catch(e) { 
-        alert("存檔失敗"); 
+        alert("存檔失敗");
+        releaseAfterDialog();
     }
 }
 function loadGame() {
@@ -2469,7 +2471,11 @@ function loadGame() {
         return false; 
     }
 }
-function resetGame() { if(confirm("確定要刪除存檔?")) { localStorage.removeItem('terraria_save'); location.reload(); } }
+function resetGame() {
+    let ok = confirm("確定要刪除存檔?");
+    releaseAfterDialog();
+    if (ok) { localStorage.removeItem('terraria_save'); location.reload(); }
+}
 
 // ==========================================
 // 6. 物理與邏輯
@@ -2623,7 +2629,8 @@ function updatePhysics() {
             let ty = Math.floor(player.hook.y/TILE_SIZE);
             if (tx >= 0 && tx < CHUNK_W && ty >= 0 && ty < CHUNK_H) {
                 let block = BLOCKS[getTile(tx, ty)];
-                if (block && block.solid) {
+                // 工作台站得上去，卻不是實心。鉤爪穿過去，耐久已經扣了。
+                if (block && (block.solid || block.platform)) {
                     player.hook.state = 3; // 鉤住
                     playSound('hit');
                     player.grounded = true; 
@@ -2642,6 +2649,13 @@ function updatePhysics() {
             player.hook.y += Math.sin(angle) * 20;
             let dist = Math.sqrt(Math.pow(player.hook.x-(player.x+10), 2) + Math.pow(player.hook.y-(player.y+20), 2));
             if (dist < 20) releaseHook();
+        }
+        else if (player.hook.state === 3) {
+            let hx = Math.floor(player.hook.x / TILE_SIZE);
+            let hy = Math.floor(player.hook.y / TILE_SIZE);
+            let held = (hx >= 0 && hx < CHUNK_W && hy >= 0 && hy < CHUNK_H) ? BLOCKS[getTile(hx, hy)] : null;
+            // 鉤住的方塊不見了，人還被拉在原地。
+            if (!held || !(held.solid || held.platform)) releaseHook();
         }
         // 勾住時不在這裡跳。這裡先跳會把次數清掉，鬆開空白鍵沒有瓶中雲也能再跳一次。
     }
@@ -2997,7 +3011,8 @@ function updateDrops() {
             d.justThrown = false;
         }
         
-        if (dist < 20) {
+        // 往牆邊丟東西，東西立刻回到背包。看起來沒丟出去。
+        if (dist < 20 && !isJustThrown) {
             let n = (typeof d.count === 'number' && d.count > 0) ? d.count : 1;
             if (d.id === IDS.COIN) { // 特殊撿取邏輯：直接加錢，不進背包
                 if (!player.coins) player.coins = 0;
@@ -4894,6 +4909,21 @@ function sayNeedMana() {
 function failedUseLeavesTile(tileId) {
     return tileId === IDS.SIGN || tileId === IDS.TOMBSTONE || tileId === IDS.BED;
 }
+// 右鍵真的會吃、會放、會用的東西。劍和鎬右鍵本來就沒有作用，遠近都不要唸。
+function rightClickAims(item) {
+    if (!item || !(item.count > 0) || !BLOCKS[item.id]) return false;
+    let def = BLOCKS[item.id];
+    let id = item.id;
+    if (def.consumable || def.isArmor || def.isWall || def.value > 0 || def.isPetItem) return true;
+    if (id === IDS.HOE || id === IDS.PAINT_BRUSH) return true;
+    if (id === IDS.WOOD_PICK || id === IDS.STONE_PICK || id === IDS.IRON_PICK || id === IDS.GOLD_PICK || id === IDS.DIAMOND_PICK
+        || id === IDS.WOOD_SWORD || id === IDS.STONE_SWORD || id === IDS.IRON_SWORD || id === IDS.GOLD_SWORD || id === IDS.DIAMOND_SWORD
+        || id === IDS.SAPPHIRE || id === IDS.EMERALD || id === IDS.ARROW || id === IDS.EYE_SUMMON
+        || id === IDS.GRAPPLING_HOOK || id === IDS.BOOMERANG || id === IDS.BLADE_OF_GRASS || id === IDS.WOOD_BOW
+        || def.toolSpeed || def.durability || def.isNet || def.isPaint || def.passive
+        || def.isTool || def.isBow || def.isMagic || def.isFishingRod) return false;
+    return true;
+}
 
 function updateInteraction() {
     // 箱子和商人打開以後走遠，介面還開著，人可以在別的地方繼續拿。
@@ -5141,6 +5171,14 @@ function updateInteraction() {
                     return;
                 }
             }
+            // 捕蟲網點空了，沒抓到也不說。
+            let aimedMob = false;
+            for (let m of mobs) {
+                if (!m || m.w === undefined || m.h === undefined) continue;
+                let dist = Math.sqrt(Math.pow(mouse.worldX - (m.x + m.w/2), 2) + Math.pow(mouse.worldY - (m.y + m.h/2), 2));
+                if (dist < 40) aimedMob = true;
+            }
+            spawnFloatText(player.x, player.y, aimedMob ? "只能抓兔子或螢火蟲!" : "沒抓到!", "#ff5252");
             mouse.left = false;
             return; // 捕蟲網不挖地
         }
@@ -5163,6 +5201,9 @@ function updateInteraction() {
                 player.hook.vx = Math.cos(angle) * 15;
                 player.hook.vy = Math.sin(angle) * 15;
                 playSound('shoot');
+            } else {
+                // 鉤爪或迴旋鏢還在外面，再點一次沒有用，也不說。
+                spawnFloatText(player.x, player.y, "鉤爪還在外面!", "#ff5252");
             }
             mouse.left = false; 
             return;
@@ -5228,6 +5269,8 @@ function updateInteraction() {
                     timer: 0
                 });
                 playSound('shoot');
+            } else {
+                spawnFloatText(player.x, player.y, "迴旋鏢還在飛!", "#ff5252");
             }
             mouse.left = false;
             return;
@@ -5481,6 +5524,11 @@ function updateInteraction() {
         }
     } else mining.active = false;
 
+    // 準星太遠，右鍵沒有用到手上的東西，也不說。
+    if (mouse.right && !inRange && rightClickAims(handItem)) {
+        spawnFloatText(player.x, player.y, "太遠了!", "#ff5252");
+        mouse.right = false;
+    }
     if (mouse.right && inRange) {
         // 先取得目標方塊ID（所有右鍵邏輯都需要）
         let id = getTile(tx, ty);
@@ -5509,11 +5557,17 @@ function updateInteraction() {
             }
         }
         if (clickedMerchant) {
+            // 商人站在箱子或門上，點的是那一格，卻開成商店。
+            let tileFirst = id === IDS.CHEST || id === IDS.LOOT_CHEST || id === IDS.SKYWARE_CHEST
+                || id === IDS.DOOR_CLOSED || id === IDS.DOOR_OPEN
+                || id === IDS.SIGN || id === IDS.TOMBSTONE || id === IDS.BED;
+            if (!tileFirst) {
             isMerchantOpen = !isMerchantOpen;
             updateMerchantUI();
             playSound('drink');
             mouse.right = false; 
             return;
+            }
         }
 
         // 互動：箱子 / 天域寶箱 / 野外寶箱（LOOT_CHEST / SKYWARE_CHEST）
@@ -5705,6 +5759,7 @@ function updateInteraction() {
                 placeY = ty - 1;
             }
             let text = prompt("請輸入告示牌文字:", "這裡有寶藏");
+            releaseAfterDialog();
             if (text) {
                 setTile(placeX, placeY, IDS.SIGN);
                 signData[`${placeX}_${placeY}`] = text; // 儲存文字
@@ -6047,6 +6102,7 @@ function updateInteraction() {
                 gameTime = 18000; // 跳到早上6点（72000 * 0.25 = 18000）
                 alert("你睡了一覺，天亮了。");
             }
+            releaseAfterDialog();
             mouse.right = false;
             return;
         }
@@ -6074,6 +6130,7 @@ function updateInteraction() {
                 
                 // 2. 強制命名
                 let name = prompt("請為此傳送點命名 (例如: 家, 礦坑):");
+                releaseAfterDialog();
                 
                 if (name && name.trim() !== "") {
                     name = name.trim();
@@ -6110,6 +6167,12 @@ function updateInteraction() {
             
             if (def.isWall) {
                 if (id === IDS.AIR || (targetBlock && targetBlock.transparent)) {
+                    // 岩漿畫成不透明，卻被當成透空。牆放進去看不見，材料已經扣了。
+                    if (id === IDS.LAVA) {
+                        spawnFloatText(player.x, player.y, "岩漿後面看不見牆!", "#ff5252");
+                        mouse.right = false;
+                        return;
+                    }
                     // 已經放好的牆再蓋一層，舊的那面直接消失。先拆掉才能換。
                     if (tx >= 0 && tx < CHUNK_W && ty >= 0 && ty < CHUNK_H) {
                         let oldWall = walls[ty * CHUNK_W + tx];
@@ -6276,6 +6339,8 @@ function consumeDurability(item, amount = 1) {
     
     // 消耗耐久度
     item.durability -= amount;
+    // 工具用了，耐久條還是滿的。壞掉之前看不出來。
+    updateUI();
     
     // 如果耐久度歸零或以下，將物品設為空氣
     if (item.durability <= 0) {
@@ -6432,7 +6497,8 @@ function updateRecipeGrid() {
     filteredRecipes.forEach(r => { 
         if (!BLOCKS[r.out.id]) return; // 防止未定义的ID
         let div = document.createElement('div'); 
-        div.className = 'recipe-slot'; 
+        div.className = 'recipe-slot';
+        div.dataset.recipe = r.originalIdx; 
         let cvs = document.createElement('canvas'); 
         cvs.width=32; 
         cvs.height=32; 
@@ -6471,7 +6537,8 @@ function updateRecipeGrid() {
     }); 
 }
 function selectRecipe(idx) { 
-    selectedRecipeIdx = idx; 
+    selectedRecipeIdx = idx;
+    shownRecipeDetail = recipeDetailKey(RECIPES[idx]);
     let r = RECIPES[idx]; 
     if (!r || !BLOCKS[r.out.id]) return; // 防止未定义的ID
     
@@ -6940,7 +7007,8 @@ function respawnPlayer() {
     player.jumpKeyHeld = false;
     player.invincibleTimer = 0;
     // 清除所有按键状态，防止复活后继续移动
-    keys = {};
+    // 死掉後按確定，人還在挖。確定視窗把放開滑鼠吃掉了。
+    releaseAfterDialog();
     // 重置钩子和钓鱼状态
     releaseHook();
     if (player.fishing) player.fishing.active = false;
@@ -7115,6 +7183,8 @@ window.addEventListener('keypress', e => {
 window.addEventListener('keyup', e => keys[e.code] = false);
 window.addEventListener('wheel', e => { 
     if (player.inventory.length === 0) return;
+    // 合成表在滾的時候，手上的東西跟著換。關了選單，拿的不是剛才那格。
+    if (e.target && e.target.closest && e.target.closest('#crafting-menu')) return;
     if (e.deltaY > 0) {
         // 防止inventory为空时出错
         if (player.inventory.length > 0) {
@@ -7151,6 +7221,10 @@ function releaseHeldPointer() {
 function releaseHeldInput() {
     keys = {};
     releaseHeldPointer();
+}
+// 跳出的視窗會把放開鍵和滑鼠吃掉。回來以後人還在跑、還在挖。
+function releaseAfterDialog() {
+    releaseHeldInput();
 }
 window.addEventListener('blur', releaseHeldInput);
 document.addEventListener('mouseleave', releaseHeldPointer);
@@ -7211,6 +7285,7 @@ function loop(ts) {
         }
         updateInfoUI();
         updateBuffUI();
+        refreshOpenMenuButtons();
         requestAnimationFrame(loop);
     } catch(e) {
         console.error("Game Loop Error:", e);
@@ -7925,6 +8000,62 @@ function selectMerchantItem(idx) {
     updateMerchantUI();
 }
 
+function recipeIsCraftable(r) {
+    if (!r || !BLOCKS[r.out.id]) return false;
+    if (r.station && BLOCKS[r.station] && !isNearStation(r.station)) return false;
+    for (let costItem of r.cost) {
+        if (!BLOCKS[costItem.id]) return false;
+        let hasDurability = BLOCKS[costItem.id].durability;
+        let has = 0;
+        if (hasDurability) has = player.inventory.filter(i => i.id === costItem.id && i.count > 0).length;
+        else has = player.inventory.filter(i => i.id === costItem.id && i.count > 0).reduce((sum, i) => sum + i.count, 0);
+        if (has < costItem.count) return false;
+    }
+    return true;
+}
+function recipeDetailKey(r) {
+    if (!r || !BLOCKS[r.out.id]) return "";
+    let near = (r.station && BLOCKS[r.station] && !isNearStation(r.station)) ? "0" : "1";
+    let parts = [near];
+    for (let costItem of r.cost) {
+        if (!BLOCKS[costItem.id]) {
+            parts.push("x");
+            continue;
+        }
+        let hasDurability = BLOCKS[costItem.id].durability;
+        let has = 0;
+        if (hasDurability) has = player.inventory.filter(i => i.id === costItem.id && i.count > 0).length;
+        else has = player.inventory.filter(i => i.id === costItem.id && i.count > 0).reduce((sum, i) => sum + i.count, 0);
+        parts.push(String(has));
+    }
+    return parts.join(",");
+}
+// 錢和材料是後來才夠的。購買和合成鈕只在點下去時看一次，後來夠了還是按不了。
+function refreshOpenMenuButtons() {
+    if (isMerchantOpen) {
+        let btn = document.getElementById('merchant-buy-btn');
+        let item = currentMerchantItem !== null ? MERCHANT_ITEMS[currentMerchantItem] : null;
+        if (btn) btn.disabled = !item || (player.coins || 0) < item.price;
+    }
+    if (isCraftingOpen && selectedRecipeIdx !== -1) {
+        let btn = document.getElementById('craft-btn');
+        if (btn) {
+            let can = recipeIsCraftable(RECIPES[selectedRecipeIdx]);
+            if (btn.disabled !== !can) selectRecipe(selectedRecipeIdx);
+        }
+        // 材料數量變了，配方旁邊的數字還是舊的。夠不夠看起來不對。
+        let key = recipeDetailKey(RECIPES[selectedRecipeIdx]);
+        if (key !== shownRecipeDetail) selectRecipe(selectedRecipeIdx);
+    } else shownRecipeDetail = "";
+    // 材料後來夠了，合成格還是灰的。灰掉的看起來不能做。
+    if (isCraftingOpen) {
+        document.querySelectorAll('#recipe-grid .recipe-slot').forEach(slot => {
+            let r = RECIPES[parseInt(slot.dataset.recipe, 10)];
+            if (!r) return;
+            slot.classList.toggle('cannot-craft', !recipeIsCraftable(r));
+        });
+    }
+}
 function buyMerchantItem() {
     if (currentMerchantItem === null) return;
     let item = MERCHANT_ITEMS[currentMerchantItem];
