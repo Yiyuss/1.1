@@ -744,12 +744,6 @@
               speed: 0.4 + Math.random() * 0.3 // 隨機播放速度
             };
             
-            // Debug: Log micro bullet creation with sprite animation
-            console.log(`[BossPattern] Micro bullet created with sprite animation:`, {
-              size: opts.microBulletSize,
-              speed: opts.microBulletSpeed,
-              spriteAnimation: microBullet.spriteAnimation
-            });
           }
         }
         
@@ -897,12 +891,12 @@
             // 計算延遲生成時間
             const delay = i * opts.staggerDelay;
             
-            setTimeout(() => {
+            BS.later(() => {
               // 為每個深度層次生成子彈
               for (let layer = 0; layer < opts.depthLayers; layer++) {
                 const layerDelay = layer * 80; // 層次之間的延遲
                 
-                setTimeout(() => {
+                BS.later(() => {
                   const speed = opts.baseSpeed * Math.pow(opts.depthSpeedMultiplier, layer);
                   const size = opts.size * Math.pow(opts.depthSizeMultiplier, layer) * pulseScale;
                   
@@ -982,12 +976,12 @@
             // 計算延遲生成時間（與左側交錯）
             const delay = (i + 0.5) * opts.staggerDelay; // 與左側錯開
             
-            setTimeout(() => {
+            BS.later(() => {
               // 為每個深度層次生成子彈
               for (let layer = 0; layer < opts.depthLayers; layer++) {
                 const layerDelay = layer * 80; // 層次之間的延遲
                 
-                setTimeout(() => {
+                BS.later(() => {
                   const speed = opts.baseSpeed * Math.pow(opts.depthSpeedMultiplier, layer);
                   const size = opts.size * Math.pow(opts.depthSizeMultiplier, layer) * pulseScale;
                   

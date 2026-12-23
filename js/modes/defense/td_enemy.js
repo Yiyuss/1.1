@@ -18,8 +18,7 @@
  *    - 到達主堡時觸發reachEnd()
  * 
  * 3. 敵人難度調整：在TDEnemyManager.spawnEnemy()中
- *    - 波次難度遞增：每波增加10%血量（最多300%）
- *    - 可調整hpMultiplier計算公式
+ *    - 波次難度遞增：每波增加10%血量（最多300%），再乘難度倍率，公式在 td_rules.js 的 hpMul
  * 
  * 4. 敵人特效：在render()和renderSlowEffect()中
  *    - 減速效果：藍色光環和粒子
@@ -54,6 +53,19 @@ class TDEnemy {
         
         // 特殊屬性
         this.isBoss = type.includes('BOSS'); // BOSS類型
+        // 能力（數值在 td_rules.js）
+        const k = this.enemyConfig;
+        this.isKing = !!k.king;
+        this.baseDamage = k.dmg || 1;
+        this.armor = k.armor || 0;
+        this.regen = 0;
+        this.freezeUntil = 0;
+        this.pushUntil = 0; // 守城大招把怪往回推到這個時間
+        this.burnUntil = 0;
+        this.burnDps = 0;
+        this.shieldUntil = 0;
+        this.raged = false;
+        this.skillAt = 0;
         this.assignedPath = null; // 分配的路徑
         
         // 狀態
@@ -78,7 +90,7 @@ class TDEnemy {
         // 這裡使用現有的殭屍圖片作為佔位符
         // 實際遊戲中會根據敵人類型載入不同的圖片
         if (this.isBoss) {
-            // BOSS 比例：123x160，保持高度為 size，寬度按比例計算
+            // 舊的長方形圖才用得到；現在畫的是 TDArt.enemy 的圓形頭像
             const bossAspect = 123 / 160; // 寬高比
             this.sprite = {
                 src: this.enemyConfig.sprite,
@@ -93,7 +105,6 @@ class TDEnemy {
             };
         }
         
-        console.log(`敵人 ${this.type} 精靈載入:`, this.sprite.src);
     }
     
     // 更新敵人狀態
@@ -114,6 +125,15 @@ class TDEnemy {
         if (this.hitFlashTime > 0) {
             this.hitFlashTime -= deltaTime;
         }
+        
+        if (this.regen && this.hp < this.maxHp) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * this.regen * deltaTime / 1000);
+        if (this.burnUntil > currentTime) {
+            if (this.shieldUntil <= currentTime) this.hp -= this.burnDps * deltaTime / 1000;
+            if (this.hp <= 0) { this.hp = 0; this.die(); return; }
+        }
+        if (this.skill) this.skill(this, currentTime);
+        if (this.pushUntil > currentTime) { this.moveBack(deltaTime); return; }
+        if (this.freezeUntil > currentTime) return;
         
         // 移動（移動邏輯中已包含到達終點檢測）
         this.move(deltaTime);
@@ -151,7 +171,7 @@ class TDEnemy {
             const distance = Math.sqrt(dx * dx + dy * dy);
             
             if (distance > 0) {
-                const moveSpeed = this.speed * this.slowEffect;
+                const moveSpeed = this.speed; // speed 已經含減速，不要再乘一次 slowEffect
                 const moveDistance = moveSpeed * (deltaTime / 1000);
                 
                 if (distance <= moveDistance) {
@@ -186,7 +206,7 @@ class TDEnemy {
         } else {
             // 向目標移動。方向仍用實際長度，速度不變。
             const distance = Math.sqrt(distSq);
-            const moveSpeed = this.speed * this.slowEffect;
+            const moveSpeed = this.speed;
             const moveDistance = moveSpeed * (deltaTime / 1000);
             
             if (distance <= moveDistance) {
@@ -207,7 +227,7 @@ class TDEnemy {
      * - 扣除生命值並觸發閃爍效果
      * - 生命值歸零時觸發死亡
      * - 顯示傷害數字特效（防禦模式專用）
-     * - 可擴展：添加護甲、傷害減免等機制
+     * - 護甲：每一下固定少受 armor 點，至少吃三成；source.pierceArmor 可無視
      * 
      * @param {number} damage - 傷害值
      * @param {Object} source - 傷害來源（可選，包含攻擊方向等信息）
@@ -237,6 +257,9 @@ class TDEnemy {
                 }
             } catch (_) {}
         }
+        
+        if (this.shieldUntil > TDClock.now()) return false;
+        if (this.armor && !(source && source.pierceArmor)) finalDamage = Math.max(finalDamage * 0.3, finalDamage - this.armor);
         
         this.hp = Math.max(0, this.hp - finalDamage);
         this.hitFlashTime = 200; // 200ms 閃爍效果
@@ -278,7 +301,7 @@ class TDEnemy {
      * 應用減速效果（冰凍塔）
      * 
      * 維護說明：
-     * - effect: 減速係數（0.5 = 50%速度）
+     * - effect: 剩下幾成速度（0.25 = 剩 25%）
      * - duration: 持續時間（毫秒）
      * - 減速期間敵人會顯示藍色光環效果
      * 
@@ -287,10 +310,24 @@ class TDEnemy {
      * @param {number} currentTime - 當前時間戳
      */
     applySlow(effect, duration, currentTime) {
+        if (this.enemyConfig.noSlow) return;
+        if (this.isKing) effect = 1 - (1 - effect) * 0.4; // 大魔王只吃四成減速
         this.isSlowed = true;
         this.slowEffect = effect;
         this.slowEndTime = currentTime + duration;
         this.speed = this.baseSpeed * effect;
+    }
+    
+    // 沿著來的路往回退，退到出怪口為止
+    moveBack(deltaTime) {
+        const path = this.assignedPath ? this.assignedPath.path : this.path.path;
+        let left = TDRules.ULT.speed * deltaTime / 1000;
+        while (left > 0 && this.pathIndex > 0) {
+            const p = path[this.pathIndex - 1], c = this.path.grid[p.row][p.col];
+            const dx = c.centerX - this.x, dy = c.centerY - this.y, d = Math.sqrt(dx * dx + dy * dy);
+            if (d <= left) { this.x = c.centerX; this.y = c.centerY; left -= d; if (this.pathIndex === 1) break; this.pathIndex--; }
+            else { this.x += dx / d * left; this.y += dy / d * left; left = 0; }
+        }
     }
     
     // 到達終點
@@ -326,9 +363,8 @@ class TDEnemy {
     render(ctx, resources) {
         if (!this.isAlive) return;
         
-        // 載入圖片 - 使用正確的資源鍵名
-        const spriteKey = this.sprite.src.replace('assets/images/', '').replace('.png', '');
-        const image = resources.getImage(spriteKey);
+        const src = this.sprite.src;
+        const image = TDArt.enemy(this.type, src ? resources.getImage(src.replace('assets/images/', '').replace('.png', '')) : null);
         
         if (!image) {
             // 如果圖片未載入，使用備用渲染
@@ -337,46 +373,28 @@ class TDEnemy {
         }
         
         ctx.save();
+        const now = TDClock.now(), w = image.artW, h = image.artH;
+        const X = Math.round(this.x), Y = Math.round(this.y);
+        const still = this.freezeUntil > now;
+        const hop = still ? 0 : Math.round(Math.abs(Math.sin(this.animationTime * (this.isKing ? 0.004 : 0.009) + this.bob)) * (this.isKing ? 6 : 4));
+        this.sprite.width = w; this.sprite.height = h; // 血條和傷害數字跟著實際大小
         
-        // 繪製敵人光環效果（根據類型）
+        // 影子
+        const sh = TDArt.shadow(w);
+        ctx.drawImage(sh, X - (sh.width >> 1), Math.round(Y + h / 2 - 2 - sh.height / 2));
+        
         this.renderEnemyAura(ctx);
+        if (this.isSlowed) this.renderSlowEffect(ctx);
+        if (this.elite) { ctx.strokeStyle = this.elite; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(X, Y + h / 2 - 2, w * 0.5, w * 0.2, 0, 0, Math.PI * 2); ctx.stroke(); }
         
-        // 受擊閃爍效果
-        if (this.hitFlashTime > 0) {
-            ctx.globalAlpha = 0.7;
-            ctx.fillStyle = 'white';
-        }
+        if (this.hitFlashTime > 0) ctx.globalAlpha = this.isKing ? 0.93 : 0.7;
+        if (this.type === 'GHOST') ctx.globalAlpha *= 0.82;
+        ctx.drawImage(image, X - w / 2, Y - h / 2 - hop, w, h);
+        ctx.globalAlpha = 1;
         
-        // 繪製減速藍色光環效果（在敵人圖像下方）
-        if (this.isSlowed) {
-            this.renderSlowEffect(ctx);
-        }
-        
-        // 繪製敵人（如果被減速，添加藍色色調）
-        if (this.isSlowed) {
-            const drawWidth = this.sprite.width || this.size;
-            const drawHeight = this.sprite.height || this.size;
-            ctx.globalCompositeOperation = 'multiply';
-            ctx.fillStyle = 'rgba(100, 150, 255, 0.5)';
-            ctx.fillRect(
-                this.x - drawWidth / 2,
-                this.y - drawHeight / 2,
-                drawWidth,
-                drawHeight
-            );
-            ctx.globalCompositeOperation = 'source-over';
-        }
-        
-        // 使用 sprite 的寬高來繪製，保持正確比例（BOSS 為 123x160）
-        const drawWidth = this.sprite.width || this.size;
-        const drawHeight = this.sprite.height || this.size;
-        ctx.drawImage(
-            image,
-            this.x - drawWidth / 2,
-            this.y - drawHeight / 2,
-            drawWidth,
-            drawHeight
-        );
+        if (still) { ctx.fillStyle = 'rgba(170, 225, 255, 0.55)'; ctx.fillRect(X - w / 2, Y - h / 2, w, h); ctx.strokeStyle = '#e8faff'; ctx.lineWidth = 2; ctx.strokeRect(X - w / 2, Y - h / 2, w, h); }
+        if (this.burnUntil > now) { for (let i = 0; i < 3; i++) { const t = (now / 260 + i / 3 + this.bob) % 1; ctx.fillStyle = i % 2 ? '#ffd04a' : '#ff7a3c'; ctx.fillRect(X - w / 3 + i * w / 3 - 2, Y + h / 4 - t * h * 0.7, 5, 6); } }
+        if (this.shieldUntil > now) { ctx.strokeStyle = 'rgba(140, 220, 255, 0.9)'; ctx.fillStyle = 'rgba(140, 220, 255, 0.25)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(X, Y, w * 0.62, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
         
         // 繪製血條
         this.renderHealthBar(ctx);
@@ -436,7 +454,8 @@ class TDEnemy {
     
     // 渲染血條
     renderHealthBar(ctx) {
-        // 使用實際渲染高度來計算血條位置（BOSS 為 123x160 比例）
+        if (this.hp >= this.maxHp && !this.isBoss && !this.isKing) return; // 滿血的小怪不畫，畫面才不會一片綠線
+        // 使用實際渲染高度來計算血條位置
         const drawHeight = this.sprite.height || this.size;
         const barWidth = this.sprite.width || this.size;
         const barHeight = 4;
@@ -460,41 +479,15 @@ class TDEnemy {
         ctx.fillStyle = healthColor;
         ctx.fillRect(this.x - barWidth / 2, barY, barWidth * healthPercent, barHeight);
         
-        // 邊框
-        ctx.strokeStyle = '#000';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(this.x - barWidth / 2, barY, barWidth, barHeight);
     }
     
-    // 渲染減速效果（藍色持續光環）
+    // 減速：藍色光環加冰晶。先烤成小圖，不然幾百隻一起被減速時光畫圓就會掉格
     renderSlowEffect(ctx) {
-        // 脈動藍色光環效果
-        const pulseIntensity = 0.4 + 0.3 * Math.sin(Date.now() * 0.008);
-        ctx.fillStyle = `rgba(100, 150, 255, ${pulseIntensity})`;
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, this.size / 2 + 8, 0, Math.PI * 2);
-        ctx.fill();
-        
-        // 內層光環
-        ctx.strokeStyle = `rgba(173, 216, 230, ${pulseIntensity * 0.8})`;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, this.size / 2 + 4, 0, Math.PI * 2);
-        ctx.stroke();
-        
-        // 冰晶粒子效果（參考紳士綿羊但不直接使用）
-        const particleCount = 6;
-        for (let i = 0; i < particleCount; i++) {
-            const angle = (Date.now() * 0.002 + (i * Math.PI * 2 / particleCount)) % (Math.PI * 2);
-            const radius = this.size / 2 + 12;
-            const px = this.x + Math.cos(angle) * radius;
-            const py = this.y + Math.sin(angle) * radius;
-            
-            ctx.fillStyle = `rgba(173, 216, 230, ${0.6 + 0.4 * Math.sin(Date.now() * 0.01 + i)})`;
-            ctx.beginPath();
-            ctx.arc(px, py, 2, 0, Math.PI * 2);
-            ctx.fill();
-        }
+        const c = TDArt.slowRing(this.sprite.width), now = TDClock.now();
+        const a = ctx.globalAlpha;
+        ctx.globalAlpha = a * (0.6 + 0.3 * Math.sin(now * 0.008 + this.bob));
+        ctx.drawImage(c, Math.round(this.x - c.width / 2), Math.round(this.y - c.height / 2));
+        ctx.globalAlpha = a;
     }
     
     // 渲染敵人光環效果
@@ -523,7 +516,12 @@ class TDEnemy {
         ctx.fillStyle = '#FF0000';
         ctx.font = 'bold 10px Arial';
         ctx.textAlign = 'center';
-        ctx.fillText('BOSS', this.x, this.y - drawHeight / 2 - 15);
+        ctx.fillText('BOSS', this.x, this.y - drawHeight / 2 - 12);
+    }
+    
+    // 離主堡還有幾格（給「最快到主堡」用）
+    stepsLeft() {
+        return (this.assignedPath ? this.assignedPath.path.length : 0) - this.pathIndex;
     }
     
     // 獲取碰撞半徑
@@ -556,7 +554,7 @@ class TDEnemyManager {
         this.enemies = [];
         this.spawnQueue = [];
         this.lastSpawnTime = 0;
-        this._spawnedCountPerPath = [];
+        this.fx = []; // 補血、跺腳、召喚的圓圈
         
         // 綁定回調
         this.onEnemyDeath = null;
@@ -610,21 +608,11 @@ class TDEnemyManager {
     }
 
     /**
-     * 開始新的一波時呼叫，重置每條路徑的「已生成數量」，
-     * 確保新波次的第一隻怪都從起點開始排隊，而不會延續前一波的偏移量。
-     */
-    startNewWave() {
-        this._spawnedCountPerPath = [];
-    }
-    
-    /**
      * 生成單個敵人
      *
      * 維護說明：
      * - 使用指定的路徑索引，確保敵人平均分配到4條路徑
-     * - 血量成長：`hpMultiplier = 1 + waveIndex * 0.1`，上限 3.0
-     *   ‣ 若要改變成長幅度或上限，調整此公式即可
-     * - 可在此處插入額外屬性（護甲、掉落、特效）
+     * - 血量、難度、變異、能力在 prepare()
      */
     spawnEnemy(type, pathIndex = null) {
         // 如果沒有指定路徑索引，則隨機選擇（向後兼容）
@@ -643,59 +631,34 @@ class TDEnemyManager {
             return;
         }
         
-        // 創建敵人，使用選定的路徑（起點位置之後會根據隊伍索引沿路徑往前偏移，避免全部疊在一起）
+        // 創建敵人。一律從出怪口開始走
         const enemy = new TDEnemy(type, spawnPoint.centerX, spawnPoint.centerY, this.map, this.config);
-        
-        // 應用波次難度遞增：每波增加10%血量（最多300%）
-        const waveIndex = this.gameState.wave || 0;
-        const hpMultiplier = Math.min(3.0, 1.0 + (waveIndex * 0.1));
-        enemy.maxHp = Math.floor(enemy.maxHp * hpMultiplier);
-        enemy.hp = enemy.maxHp;
         
         // 為敵人分配特定的路徑
         enemy.assignedPath = selectedPath;
-        
-        // 根據同一路徑已經生成的敵人數量，沿路徑向前偏移位置，避免全部疊在同一格
-        if (!Array.isArray(this._spawnedCountPerPath)) {
-            this._spawnedCountPerPath = [];
+        this.prepare(enemy);
+        this.enemies.push(enemy);
+        return enemy;
+    }
+    
+    // 套用波次血量、難度、變異和能力，並接上死亡與到達主堡的處理
+    prepare(enemy) {
+        const waveIndex = this.gameState.wave || 0, cfg = this.config, k = enemy.enemyConfig;
+        const hpMultiplier = cfg.hpMul ? cfg.hpMul(waveIndex) : Math.min(3.0, 1.0 + (waveIndex * 0.1));
+        enemy.maxHp = Math.floor(enemy.maxHp * hpMultiplier);
+        enemy.hp = enemy.maxHp;
+        enemy.bob = this._bob = ((this._bob || 0) + 1.7) % 6.28;
+        const affix = this.gameState.getWave(waveIndex).affix;
+        let speed = enemy.baseSpeed * (cfg.DIFF ? cfg.DIFF.speed : 1);
+        if (affix && !enemy.isKing) {
+            enemy.elite = affix.color;
+            if (affix.id === 'swift') speed *= 1.15;
+            if (affix.id === 'iron') enemy.armor += 6;
+            if (affix.id === 'regen') enemy.regen = 0.02;
         }
-        const indexOnPath = this._spawnedCountPerPath[pathIndex] || 0;
-        this._spawnedCountPerPath[pathIndex] = indexOnPath + 1;
+        enemy.speed = enemy.baseSpeed = speed;
+        if (k.heal || k.king) enemy.skill = (e, now) => this.useSkill(e, now);
         
-        const spacing = this.config.MAP.GRID_SIZE * 0.6; // 每隻之間約 0.6 格距離
-        let remainingDist = indexOnPath * spacing;
-        const pathCells = selectedPath.path;
-        let posX = spawnPoint.centerX;
-        let posY = spawnPoint.centerY;
-        let pathStepIndex = 0;
-        
-        while (remainingDist > 0 && pathStepIndex < pathCells.length - 1) {
-            const fromCell = pathCells[pathStepIndex];
-            const toCell = pathCells[pathStepIndex + 1];
-            const from = this.map.grid[fromCell.row][fromCell.col];
-            const to = this.map.grid[toCell.row][toCell.col];
-            const dx = to.centerX - from.centerX;
-            const dy = to.centerY - from.centerY;
-            const segLen = Math.sqrt(dx * dx + dy * dy) || 1;
-            
-            if (remainingDist >= segLen) {
-                // 邁過整個格子，往下一個節點走
-                remainingDist -= segLen;
-                posX = to.centerX;
-                posY = to.centerY;
-                pathStepIndex++;
-            } else {
-                // 在當前格子中插值
-                const t = remainingDist / segLen;
-                posX = from.centerX + dx * t;
-                posY = from.centerY + dy * t;
-                remainingDist = 0;
-            }
-        }
-        
-        enemy.x = posX;
-        enemy.y = posY;
-        enemy.pathIndex = pathStepIndex;
         
         // 綁定回調
         enemy.onDeath = (enemy) => {
@@ -707,18 +670,21 @@ class TDEnemyManager {
                 this.onGoldReward(enemy.reward);
             }
             
-            // 每擊敗1隻敵人固定+5通用金幣（用於購買天賦系統）
+            if (k.split) for (let i = 0; i < k.split; i++) this.spawnAt('MINI', enemy, i ? 14 : -14);
+            const coins = cfg.coinsFor ? cfg.coinsFor(waveIndex, enemy) : 5;
+            if (coins <= 0) return;
+            // 每擊敗1隻敵人固定+5通用金幣（用於購買天賦系統；無盡 30 波後 1 枚、召喚出來的 0 枚）
             // 參考生存模式的實現方式
             try {
                 if (typeof window !== 'undefined' && window.Game && typeof window.Game.addCoins === 'function') {
-                    window.Game.addCoins(5);
+                    window.Game.addCoins(coins);
                     // Game.addCoins 會自動觸發 COINS_CHANGED 事件並更新 UI
                     // 但為了確保即時更新，我們也直接調用 DefenseUI.updateCoins()
                     if (typeof window !== 'undefined' && window.DefenseUI && typeof window.DefenseUI.updateCoins === 'function') {
                         window.DefenseUI.updateCoins();
                     }
                 } else if (typeof Game !== 'undefined' && typeof Game.addCoins === 'function') {
-                    Game.addCoins(5);
+                    Game.addCoins(coins);
                     if (typeof DefenseUI !== 'undefined' && typeof DefenseUI.updateCoins === 'function') {
                         DefenseUI.updateCoins();
                     }
@@ -729,8 +695,7 @@ class TDEnemyManager {
         };
         
         enemy.onReachEnd = (enemy) => {
-            console.log(`敵人到達終點: ${enemy.type}`);
-            this.gameState.damageBase(1); // 每個敵人造成1點傷害
+            this.gameState.damageBase(enemy.baseDamage); // 小怪 1、BOSS 5、大魔王 20 以上
             if (this.onEnemyReachEnd) {
                 this.onEnemyReachEnd(enemy);
             }
@@ -741,8 +706,46 @@ class TDEnemyManager {
             }
         };
         
-        this.enemies.push(enemy);
-        console.log(`敵人生成完成，當前敵人數量: ${this.enemies.length}`);
+    }
+    
+    // 在某隻怪旁邊生出另一隻（分裂、召喚），沿同一條路繼續走
+    spawnAt(type, from, dx) {
+        const e = new TDEnemy(type, from.x + dx, from.y + (dx ? 6 : 0), this.map, this.config);
+        e.assignedPath = from.assignedPath;
+        e.pathIndex = from.pathIndex;
+        this.prepare(e);
+        this.enemies.push(e);
+        return e;
+    }
+    
+    // 補血菇和大魔王的招式
+    useSkill(e, now) {
+        const k = e.enemyConfig;
+        if (!e.skillAt) e.skillAt = now + (k.heal ? 800 : 3000);
+        if (k.rage && !e.raged && e.hp < e.maxHp / 2) {
+            e.raged = true;
+            e.shieldUntil = now + 3000;
+            e.speed = e.baseSpeed = e.baseSpeed * 1.5;
+            this.fx.push({ x: e.x, y: e.y, r: 200, c: '#ff8a4c', t: now });
+            if (this.onNotice) this.onNotice(k.name + '生氣了！護盾 3 秒，之後變快');
+        }
+        if (now < e.skillAt || e.freezeUntil > now) return;
+        if (k.heal) {
+            e.skillAt = now + 1500;
+            let n = 0;
+            for (const o of this.enemies) if (o !== e && o.isAlive && !o.isKing && o.hp < o.maxHp && TDDist.within(o.x, o.y, e.x, e.y, 130)) { o.hp = Math.min(o.maxHp, o.hp + o.maxHp * k.heal); n++; }
+            if (n) this.fx.push({ x: e.x, y: e.y, r: 130, c: '#7be08a', t: now });
+        }
+        if (k.stomp) {
+            e.skillAt = now + k.stomp;
+            this.fx.push({ x: e.x, y: e.y, r: 260, c: '#ffd04a', t: now });
+            if (this.onStomp) this.onStomp(e.x, e.y, 260, 2000);
+        }
+        if (k.summon) {
+            e.skillAt = now + k.summon;
+            for (let i = 0; i < 4; i++) this.spawnAt('MINI', e, (i - 1.5) * 26);
+            this.fx.push({ x: e.x, y: e.y, r: 110, c: '#ff9fcf', t: now });
+        }
     }
     
     // 檢查波次是否完成
@@ -777,7 +780,16 @@ class TDEnemyManager {
     
     // 渲染所有敵人
     render(ctx, resources) {
+        const v = this.view, now = TDClock.now();
+        this.fx = this.fx.filter(f => now - f.t < 500);
+        for (const f of this.fx) {
+            const t = Math.max(0, (now - f.t) / 500);
+            ctx.save(); ctx.globalAlpha = (1 - t) * 0.8; ctx.strokeStyle = f.c; ctx.lineWidth = 6 * (1 - t) + 1;
+            ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (0.2 + 0.8 * t), 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        }
+        // 畫面外的不畫
         this.enemies.forEach(enemy => {
+            if (v && (enemy.x < v.x - 80 || enemy.x > v.x + v.w + 80 || enemy.y < v.y - 80 || enemy.y > v.y + v.h + 80)) return;
             enemy.render(ctx, resources);
         });
     }
@@ -787,7 +799,7 @@ class TDEnemyManager {
         this.enemies = [];
         this.spawnQueue = [];
         this.lastSpawnTime = 0;
-        this._spawnedCountPerPath = [];
+        this.fx = [];
     }
     
     // 獲取敵人數量

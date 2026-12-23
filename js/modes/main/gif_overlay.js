@@ -26,7 +26,14 @@
     return el;
   }
 
+  // 每件東西每幀都會問一次縮放，同一瞬間只算一次
+  let scaleAt = -1, scaleVal = 1;
   function getUiScale(){
+    const t = Math.floor(performance.now() / 100);
+    if (t !== scaleAt) { scaleAt = t; scaleVal = readUiScale(); }
+    return scaleVal;
+  }
+  function readUiScale(){
     try {
       const v = getComputedStyle(document.documentElement).getPropertyValue('--ui-scale');
       const s = parseFloat(v);
@@ -85,7 +92,9 @@
           zIndex = Math.min(3 + layerIndex, maxZIndex);
         }
         
-        el.style.zIndex = String(zIndex);
+        // 沒變的樣式不重寫，瀏覽器才不用重算
+        const put = (k, v) => { if (el.style[k] !== v) el.style[k] = v; };
+        put('zIndex', String(zIndex));
         
         const uiScale = getUiScale();
         let w, h;
@@ -99,11 +108,21 @@
           h = s;
         }
         // 主線模式使用左上角座標，直接定位（不減去 halfW/halfH）
-        el.style.left = Math.floor(x * uiScale) + 'px';
-        el.style.top = Math.floor(y * uiScale) + 'px';
-        el.style.width = w + 'px';
-        el.style.height = h + 'px';
-        el.style.display = '';
+        // exact：村莊已經把座標對齊到螢幕像素，這裡再取整會跟地面差 1 像素、一直抖
+        const f = MainGifOverlay.exact ? (v) => Math.round(v * 1000) / 1000 : Math.floor;
+        if (MainGifOverlay.exact) {
+          // 每張圖自己一層，移動只搬不重畫。用 left/top 移動，瀏覽器每幀都要重塗，物件一多就卡
+          put('willChange', 'transform');
+          put('left', '0px');
+          put('top', '0px');
+          put('transform', 'translate(' + f(x * uiScale) + 'px, ' + f(y * uiScale) + 'px)');
+        } else {
+          put('left', f(x * uiScale) + 'px');
+          put('top', f(y * uiScale) + 'px');
+        }
+        put('width', w + 'px');
+        put('height', h + 'px');
+        put('display', '');
       } catch(_) {}
     },
     hide(id){

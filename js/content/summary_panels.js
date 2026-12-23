@@ -65,7 +65,8 @@
         var video = document.createElement('video');
         video.id = slot.videoId;
         video.setAttribute('src', slot.videoSrc);
-        video.setAttribute('preload', 'auto');
+        // 開網頁不載結算影片（共約 33MB）。進模式後由 warmVideos 先載好
+        video.setAttribute('preload', 'none');
         video.setAttribute('playsinline', '');
         screen.appendChild(video);
         host.appendChild(screen);
@@ -92,7 +93,33 @@
         }
     }
 
-    var SummaryPanels = { renderSummaryPanels: renderSummaryPanels };
+    function warmVideo(id, done) {
+        var v = document.getElementById(id);
+        // 已經載過或正在播就不碰，load() 會把播放打斷
+        if (!v || typeof v.load !== 'function' || v.readyState > 0 || !v.paused || v.getAttribute('preload') === 'auto') {
+            if (done) done();
+            return;
+        }
+        if (done) {
+            var fired = false;
+            var next = function () { if (!fired) { fired = true; done(); } };
+            v.addEventListener('canplaythrough', next, { once: true });
+            setTimeout(next, 30000);
+        }
+        v.setAttribute('preload', 'auto');
+        v.load();
+    }
+
+    // 進模式後才載：先失敗片，再勝利片。只載這個模式用得到的那一組
+    function warmVideos(modeId) {
+        var pair = null;
+        if (modeId === 'survival' || modeId === 'challenge') pair = ['game-over-video', 'victory-video'];
+        else if (modeId === 'defense') pair = ['defense-gameover-video', 'defense-victory-video'];
+        if (!pair) return;
+        warmVideo(pair[0], function () { warmVideo(pair[1]); });
+    }
+
+    var SummaryPanels = { renderSummaryPanels: renderSummaryPanels, warmVideos: warmVideos };
     root.SummaryPanels = SummaryPanels;
     if (typeof document !== 'undefined' && document.getElementById('summary-screen-host')) {
         renderSummaryPanels();

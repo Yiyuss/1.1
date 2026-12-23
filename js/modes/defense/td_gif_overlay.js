@@ -19,6 +19,9 @@
             el = document.createElement('img');
             el.id = domId;
             el.style.position = 'absolute';
+            el.style.left = '0';
+            el.style.top = '0';
+            el.style.willChange = 'transform';
             // 比 Canvas 高一層，但低於 #game-ui / 其他 HUD （那些通常 z-index >= 2）
             el.style.zIndex = '1';
             el.style.pointerEvents = 'none';
@@ -62,6 +65,7 @@
         begin() {
             this._seen = Object.create(null);
             this._order = [];
+            this._scale = getUiScale(); // 一幀只問一次
         },
 
         end() {
@@ -79,6 +83,9 @@
                         try { vp.removeChild(n); } catch (_) {}
                     }
                 }
+                // 順序沒變就不要搬，搬動會讓瀏覽器整層重畫
+                const now = nodes.map(n => n.id.slice(ID_PREFIX.length)).filter(id => seen[id]);
+                if (now.length === order.length && now.every((id, i) => id === order[i])) return;
                 for (let i = 0; i < order.length; i++) {
                     const el = document.getElementById(ID_PREFIX + order[i]);
                     if (el && el.parentNode === vp) vp.appendChild(el);
@@ -107,7 +114,7 @@
                 if (!el) return;
                 if (src && !sameImage(el, src)) el.src = src;
 
-                const uiScale = getUiScale();
+                const uiScale = (this._seen && this._scale) || getUiScale();
                 let w, h;
                 if (size && typeof size === 'object') {
                     w = Math.max(1, Math.floor((size.width || 1) * uiScale));
@@ -118,11 +125,11 @@
                 }
                 const halfW = Math.floor(w / 2);
                 const halfH = Math.floor(h / 2);
-                el.style.left = (Math.floor(screenX * uiScale) - halfW) + 'px';
-                el.style.top = (Math.floor(screenY * uiScale) - halfH) + 'px';
-                el.style.width = w + 'px';
-                el.style.height = h + 'px';
-                el.style.display = '';
+                // 用 transform 移動，left/top 每幀都會重塗（CHG-0378 的教訓）
+                const at = 'translate(' + (Math.floor(screenX * uiScale) - halfW) + 'px,' + (Math.floor(screenY * uiScale) - halfH) + 'px)';
+                if (el._at !== at) { el._at = at; el.style.transform = at; }
+                if (el._w !== w || el._h !== h) { el._w = w; el._h = h; el.style.width = w + 'px'; el.style.height = h + 'px'; }
+                if (el.style.display) el.style.display = '';
             } catch (_) { }
         },
 

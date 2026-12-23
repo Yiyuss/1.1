@@ -11,6 +11,7 @@
         challenge: [
             'js/modes/challenge/gif_overlay.js',
             'js/modes/challenge/ui.js',
+            'js/modes/challenge/extra.js',
             'js/modes/challenge/bullet_system.js',
             'js/modes/challenge/laser_art.js',
             'js/modes/challenge/boss_patterns.js',
@@ -25,12 +26,18 @@
             'js/modes/challenge/index.js'
         ],
         stage: [
+            'js/modes/stage/stage_core.js',
+            'js/modes/stage/stage_levels.js',
+            'js/modes/stage/stage_art.js',
+            'js/modes/stage/stage_game.js',
             'js/modes/stage/ui.js',
             'js/modes/stage/index.js'
         ],
         defense: [
             'js/modes/defense/td_gif_overlay.js',
             'js/modes/defense/td_config.js',
+            'js/modes/defense/td_rules.js',
+            'js/modes/defense/td_art.js',
             'js/modes/defense/td_damage_numbers.js',
             'js/modes/defense/td_map.js',
             'js/modes/defense/td_enemy.js',
@@ -38,6 +45,7 @@
             'js/modes/defense/td_player.js',
             'js/modes/defense/td_game.js',
             'js/modes/defense/td_ui_enhanced.js',
+            'js/modes/defense/td_extra_ui.js',
             'js/modes/defense/td_dom_ui.js',
             'js/modes/defense/td_settlement.js',
             'js/modes/defense/ui.js',
@@ -46,6 +54,13 @@
         main: [
             'js/modes/main/layer_config.js',
             'js/modes/main/gif_overlay.js',
+            'js/modes/main/village_art.js',
+            'js/modes/main/village_data.js',
+            'js/modes/main/village_maps.js',
+            'js/modes/main/village_people.js',
+            'js/modes/main/village_life.js',
+            'js/modes/main/village_play.js',
+            'js/modes/main/village.js',
             'js/modes/main/index.js'
         ],
         adventure: [

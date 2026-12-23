@@ -12,6 +12,9 @@
  * - SaveSchema V2 新增欄位：ac(已解鎖成就ID陣列)。
  * - SaveSchema V3 新增欄位：uc(已解鎖角色ID陣列，對應 localStorage 'unlocked_characters')。
  * - SaveSchema V4 新增欄位：das(防禦模式自動化技能解鎖狀態物件，對應 localStorage 'defense_auto_skills')。
+ * - SaveSchema V5 新增欄位（CHG-0388）：sr(闖關紀錄 stage_record_v1)、dr(防禦最佳紀錄 defense_record_v1)、mv(主線村莊進度 main_village_v1)、yt(主線頻道已解鎖的 NPC)。
+ *   cr(挑戰紀錄 challenge_record_v1，CHG-0392)。V5 還沒上線過，所以沒有再升版號。
+ *   舊碼沒有這幾欄，套用時不動本機的紀錄。冒險世界太大（約 39 萬字），維持自己的引繼碼，不要併進來。
  * - 未來若新增資料（例如關卡進度/音量等）請：
  *   1) 提升 v 版本號，新增最小相容邏輯（舊欄位保留且有預設值）。
  *   2) 維持鍵名穩定（避免破壞舊碼）。
@@ -20,8 +23,35 @@
  *   這是防篡改、非安全強度保密（無伺服器條件下的折衷），請勿用於敏感資料。
  */
 const SaveCode = (function(){
-  const SCHEMA_VERSION = 4;
+  const SCHEMA_VERSION = 5;
   const SALT = 'MC_SAVE_SALT_V1::固定常量::僅用於防篡改';
+
+  // V5：整包帶走的模式進度。[欄位, localStorage 鍵]。以後新模式的進度加一行就好
+  const MODE_SAVES = [['sr', 'stage_record_v1'], ['dr', 'defense_record_v1'], ['mv', 'main_village_v1'], ['cr', 'challenge_record_v1']];
+  const YT_PREFIX = 'main_youtube_code_unlocked_'; // 跟 js/modes/main/index.js 同一個
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  function readObj(key){
+    try { const o = JSON.parse(localStorage.getItem(key) || '{}'); return isObj(o) ? o : {}; } catch(_) { return {}; }
+  }
+  function collectModes(){
+    const out = {};
+    MODE_SAVES.forEach(([f, key]) => { out[f] = readObj(key); });
+    out.yt = [];
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf(YT_PREFIX) === 0 && localStorage.getItem(k) === '1') out.yt.push(k.slice(YT_PREFIX.length));
+      }
+    } catch(_) {}
+    return out;
+  }
+  // 欄位不存在（舊碼）就不動本機。頻道只會多解鎖，不會鎖回去
+  function applyModes(payload){
+    MODE_SAVES.forEach(([f, key]) => {
+      if (isObj(payload[f])) { try { localStorage.setItem(key, JSON.stringify(payload[f])); } catch(_) {} }
+    });
+    if (Array.isArray(payload.yt)) payload.yt.forEach(id => { if (typeof id === 'string' && /^[\w-]{1,40}$/.test(id)) { try { localStorage.setItem(YT_PREFIX + id, '1'); } catch(_) {} } });
+  }
 
   // 取得現有存檔資料（最小集合）
   function collect(){
@@ -73,7 +103,7 @@ const SaveCode = (function(){
       defenseAutoSkills = (obj && typeof obj === 'object') ? obj : {};
     } catch(_) {}
 
-    return {
+    return Object.assign({
       v: SCHEMA_VERSION,
       ts: Date.now(),
       c: Math.max(0, Math.floor(coins||0)),
@@ -82,7 +112,7 @@ const SaveCode = (function(){
       ac: achievements,
       uc: unlockedChars,
       das: defenseAutoSkills // V4新增：防禦模式自動化技能解鎖狀態
-    };
+    }, collectModes());
   }
 
   // --- Base64URL 工具 ---
@@ -161,32 +191,28 @@ const SaveCode = (function(){
     return code;
   }
 
-  // 套用引繼碼（驗證簽章後寫入localStorage）
-  async function apply(code){
+  // 解開並驗證，不寫任何東西。回傳 { payload } 或 { error }
+  async function read(code){
     try {
       if (typeof code !== 'string' || !code.includes('-') || !code.includes('.')) {
-        alert('引繼碼格式錯誤');
-        return false;
+        return { error: '引繼碼格式錯誤' };
       }
       // 只切第一個連字號，避免 Base64URL 內容中的 '-' 造成解析錯誤
       const dashIndex = code.indexOf('-');
       const prefix = dashIndex >= 0 ? code.slice(0, dashIndex) : '';
       const rest = dashIndex >= 0 ? code.slice(dashIndex + 1) : '';
       if (!prefix || !prefix.startsWith('MC')) {
-        alert('引繼碼版本不相容');
-        return false;
+        return { error: '引繼碼版本不相容' };
       }
       const version = parseInt(prefix.slice(2), 10);
       if (!Number.isFinite(version) || version < 1) {
-        alert('引繼碼版本不相容');
-        return false;
+        return { error: '引繼碼版本不相容' };
       }
       const parts = rest.split('.');
       const encB64 = parts[0];
       const sigB64 = parts.length > 1 ? parts[1] : '';
       if (!encB64 || !sigB64) {
-        alert('引繼碼內容缺失');
-        return false;
+        return { error: '引繼碼內容缺失' };
       }
       const encBytes = bytesFromB64url(encB64);
       const key = await getKeyStream();
@@ -196,21 +222,34 @@ const SaveCode = (function(){
       const expectedSig = await signPayloadStr(payloadStr);
       const gotSig = bytesFromB64url(sigB64);
       if (gotSig.length !== expectedSig.length) {
-        alert('引繼碼驗證失敗');
-        return false;
+        return { error: '引繼碼驗證失敗' };
       }
       for (let i=0;i<expectedSig.length;i++){
         if (gotSig[i] !== expectedSig[i]){
-          alert('引繼碼驗證失敗');
-          return false;
+          return { error: '引繼碼驗證失敗' };
         }
       }
       // 解析
       let payload;
       try { payload = JSON.parse(payloadStr); } catch(_) {
-        alert('引繼碼內容損毀');
+        return { error: '引繼碼內容損毀' };
+      }
+      return { payload };
+    } catch(_) {
+      return { error: '引繼碼處理失敗' };
+    }
+  }
+
+  // 套用引繼碼（驗證簽章後寫入localStorage）。opts.quiet：不跳視窗，由呼叫的畫面自己顯示結果
+  async function apply(code, opts){
+    const tell = (t) => { if (!(opts && opts.quiet)) alert(t); };
+    try {
+      const got = await read(code);
+      if (got.error) {
+        tell(got.error);
         return false;
       }
+      const payload = got.payload;
       // 版本相容（最小保護）：允許較新版本但只套用已知欄位
       const coins = Math.max(0, Math.floor(parseInt(payload.c, 10) || 0));
       const levels = (payload.tl && typeof payload.tl === 'object') ? payload.tl : {};
@@ -250,6 +289,7 @@ const SaveCode = (function(){
           localStorage.setItem('defense_auto_skills', JSON.stringify(defenseAutoSkills));
         }
       } catch(_) {}
+      applyModes(payload); // V5：闖關、防禦、主線進度
       // 更新記憶體與UI（不改事件順序，僅在可用時刷新顯示）
       try { if (typeof Game !== 'undefined' && Game.loadCoins) Game.loadCoins(); } catch(_) {}
       try { if (typeof UI !== 'undefined' && UI.updateCoinsDisplay) UI.updateCoinsDisplay(coins); } catch(_) {}
@@ -266,16 +306,16 @@ const SaveCode = (function(){
           });
         }
       } catch(_) {}
-      alert('引繼碼套用成功！');
+      tell('引繼碼套用成功！');
       return true;
     } catch(e){
       console.error('套用引繼碼錯誤', e);
-      alert('引繼碼處理失敗');
+      tell('引繼碼處理失敗');
       return false;
     }
   }
 
-  return { collect, generate, apply };
+  return { collect, generate, read, apply };
 })();
 
 // 維護附註（掃描點）：

@@ -3,16 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>Terraria Web - Complete Edition</title>
+    <title>馬桶坐坐 - 冒險模式</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <!-- 載入畫面 -->
 <div id="loading">
-    <h1>Generating World...</h1>
+    <h1>正在生成世界…</h1>
     <div class="progress-bar"><div class="progress-fill" id="p-fill"></div></div>
-    <p id="p-text">Initializing...</p>
+    <p id="p-text">準備中…</p>
 </div>
 
 <!-- UI 介面層 -->
@@ -36,15 +36,33 @@
     <div id="mana-container"></div>
     
     <!-- 存檔提示訊息 (新增) -->
-    <div id="save-msg">Game Saved!</div>
+    <div id="save-msg">已存檔</div>
     
-    <!-- 教學 -->
-    <div id="tutorial" class="hud-text">
-        [W/A/S/D] 移動 [空白鍵] 跳躍<br>
-        [左鍵] 挖掘 [右鍵] 放置<br>
-        [滾輪] 切換物品 [E] 合成<br>
-        [F2] 存檔 [F4] 重置世界<br>
-        [K] 自殺重生（防卡BUG）
+    <!-- 小地圖（點一下或按 M 開大地圖） -->
+    <canvas id="minimap" width="200" height="120" title="點一下打開大地圖（M）"></canvas>
+
+    <!-- 教學：平常收成一顆小按鈕 -->
+    <div id="tutorial" class="hud-text closed">
+        <div class="help-head">操作說明 <b>H</b></div>
+        <div class="help-body">
+        <b>A D</b> 移動　<b>空白鍵</b> 跳躍<br>
+        <b>左鍵</b> 挖掘、攻擊　<b>右鍵</b> 放置、使用<br>
+        <b>滾輪</b> 或 <b>1～0</b> 換物品　<b>E</b> 合成<br>
+        <b>M</b> 地圖　<b>I</b> 背包裝備　<b>J</b> 目標<br>
+        <b>R</b> 坐騎　<b>Q</b> 丟出　<b>F2</b> 存檔　<b>ESC</b> 關閉<br>
+        <b>F4</b> 重置世界　<b>K</b> 自殺重生（防卡BUG）
+        </div>
+    </div>
+
+    <!-- 手冊：目標、背包裝備、村民、成就 -->
+    <div id="adv-menu"><button onclick="BOOK.show('bag')">背包 <b>I</b></button><button onclick="BOOK.show('quest')">目標 <b>J</b></button></div>
+    <div id="quest-track" class="hud-text"></div>
+    <div id="tier-badge"></div><div id="season-badge"></div>
+    <div id="boss-bar"><span></span><div><i></i></div></div>
+    <div id="adv-toast"></div>
+    <div id="adv-book">
+        <div class="crafting-tabs"><div class="tab" data-tab="quest">目標</div><div class="tab" data-tab="bag">背包裝備</div><div class="tab" data-tab="job">委託</div><div class="tab" data-tab="world">世界</div><div class="tab" data-tab="npc">村民</div><div class="tab" data-tab="ach">成就</div><button id="adv-book-close" title="關閉">✕</button></div>
+        <div id="adv-book-body"></div>
     </div>
 
     <!-- 合成選單 -->
@@ -54,7 +72,11 @@
         <div class="crafting-tabs">
             <div class="tab active" onclick="switchTab('basic')">基礎</div>
             <div class="tab" onclick="switchTab('tool')">工具</div>
-            <div class="tab" onclick="switchTab('build')">建築</div>
+            <div class="tab" onclick="switchTab('gear')">裝備</div>
+            <div class="tab" onclick="switchTab('build')">建材</div>
+            <div class="tab" onclick="switchTab('furn')">家具</div>
+            <div class="tab" onclick="switchTab('auto')">機關</div>
+            <label class="ready-only"><input type="checkbox" onchange="toggleReadyOnly(this.checked); this.blur()">只看做得出來的</label>
         </div>
 
         <div class="crafting-body">
@@ -75,7 +97,8 @@
     <div id="chest-menu">
         <h3>箱子儲存</h3>
         <div id="chest-grid"></div>
-        <div class="hint">點擊物品存入/取出</div>
+        <div class="bk-btns"><button onclick="chestDeposit()">一鍵放入</button><button onclick="chestTakeAll()">全部拿出</button><button onclick="sortChest()">整理</button></div>
+        <div class="hint">點格子存入或取出。一鍵放入：箱子裡有的種類全放進去</div>
     </div>
 
     <!-- 商人購買介面 -->
@@ -90,6 +113,19 @@
             <button id="merchant-buy-btn" disabled onclick="buyMerchantItem()">購買</button>
         </div>
         <div class="hint">點擊商品查看詳情並購買</div>
+    </div>
+
+    <!-- 大地圖 -->
+    <div id="world-map">
+        <div class="wm-head">
+            <span>世界地圖</span>
+            <span class="wm-hint">拖曳移動・滾輪縮放・M 關閉</span>
+            <button id="world-map-out" title="縮小">－</button>
+            <button id="world-map-in" title="放大">＋</button>
+            <button id="world-map-me">回到我這裡</button>
+            <button id="world-map-close" title="關閉">✕</button>
+        </div>
+        <canvas id="world-map-canvas"></canvas>
     </div>
 
     <div id="hotbar-container"></div>
@@ -117,6 +153,28 @@
 <script src="adventure_gif_overlay.js"></script>
 
 <!-- 引用邏輯 -->
+<script src="adventure_art.js"></script>
+<script src="adventure_map.js"></script>
+<!-- 遊戲本體照章節拆開，順序不能換。game.js 最後才啟動 -->
+<script src="adventure_data.js"></script>
+<script src="adventure_content.js"></script>
+<script src="adventure_content_art.js"></script>
+<script src="adventure_content2.js"></script>
+<script src="adventure_content2_art.js"></script>
+<script src="adventure_content3.js"></script>
+<script src="adventure_content3_art.js"></script>
+<script src="adventure_textures.js"></script>
+<script src="adventure_world.js"></script>
+<script src="adventure_worldgen.js"></script>
+<script src="adventure_gear.js"></script>
+<script src="adventure_progress.js"></script>
+<script src="adventure_boss.js"></script>
+<script src="adventure_events.js"></script>
+<script src="adventure_play2.js"></script>
+<script src="adventure_play3.js"></script>
+<script src="adventure_physics.js"></script>
+<script src="adventure_render.js"></script>
+<script src="adventure_interact.js"></script>
 <script src="game.js"></script>
 
 </body>

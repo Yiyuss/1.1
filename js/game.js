@@ -197,6 +197,14 @@ const Game = {
         try { this.loadCoins(); } catch (_) { }
         try {
             window.addEventListener('beforeunload', () => { try { this.saveCoins(); } catch (_) { } });
+            // 另一個分頁改了金幣：這頁跟著更新，免得拿舊數字去買東西
+            window.addEventListener('storage', (e) => {
+                if (e.key !== 'game_coins' || e.newValue === null) return;
+                try {
+                    this.saveCoins();
+                    if (typeof UI !== 'undefined' && UI.updateCoinsDisplay) UI.updateCoinsDisplay(this.coins);
+                } catch (_) { }
+            });
         } catch (_) { }
 
         // 創建玩家（世界中心）
@@ -1026,6 +1034,10 @@ const Game = {
         }
 
         // 平移座標系，將世界座標轉為畫面座標
+        // 對齊整數像素：鏡頭是小數時，整片地板每格都要重新混色（2.1 毫秒），對齊後只要 0.2 毫秒，地板也不會被混糊（CHG-0380）
+        // 只影響畫布的平移。this.camera 和網頁層的動圖（角色）照舊
+        cameraOffsetX = Math.round(cameraOffsetX);
+        cameraOffsetY = Math.round(cameraOffsetY);
         this.ctx.save();
         this.ctx.translate(-cameraOffsetX, -cameraOffsetY);
 
@@ -1511,24 +1523,27 @@ const Game = {
             const imgH = imgObj.naturalHeight || imgObj.height || 0;
             if (imgW > 1920 || imgH > 1200) {
                 const view = this._viewWorldRect();
-                if (!(imgW > 0) || !(imgH > 0)) {
-                    this.ctx.drawImage(imgObj, 0, 0);
-                } else {
-                    // 只貼鏡頭那一塊。多 2px 給縮放取樣，邊上的像素跟整張貼上相同。
-                    const pad = 2;
-                    let sx = Math.floor(view.x) - pad;
-                    let sy = Math.floor(view.y) - pad;
-                    let ex = Math.ceil(view.x + view.w) + pad;
-                    let ey = Math.ceil(view.y + view.h) + pad;
-                    if (sx < 0) sx = 0;
-                    if (sy < 0) sy = 0;
-                    if (ex > imgW) ex = imgW;
-                    if (ey > imgH) ey = imgH;
-                    const sw = ex - sx;
-                    const sh = ey - sy;
-                    if (sw > 0 && sh > 0) {
-                        this.ctx.drawImage(imgObj, sx, sy, sw, sh, sx, sy, sw, sh);
+                // 大圖先切成 640×360 的小塊，畫面上看得到的才貼（CHG-0382）。
+                // 每格從大圖裁一塊要 1.4～3 毫秒，貼切好的小塊便宜很多；都對齊整數，像素跟原圖一樣。
+                const CW = 640, CH = 360;
+                if (!this._bgChunks || this._bgChunks.img !== imgObj) this._bgChunks = { img: imgObj, map: new Map() };
+                const store = this._bgChunks.map;
+                const x0 = Math.max(0, Math.floor((view.x - 2) / CW)), x1 = Math.min(Math.ceil(imgW / CW) - 1, Math.floor((view.x + view.w + 2) / CW));
+                const y0 = Math.max(0, Math.floor((view.y - 2) / CH)), y1 = Math.min(Math.ceil(imgH / CH) - 1, Math.floor((view.y + view.h + 2) / CH));
+                for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
+                    const key = cy * 100 + cx;
+                    let c = store.get(key);
+                    if (c) {
+                        store.delete(key); // 重新放到最後，等於最近用過
+                    } else {
+                        const w = Math.min(CW, imgW - cx * CW), h = Math.min(CH, imgH - cy * CH);
+                        c = document.createElement('canvas');
+                        c.width = w; c.height = h;
+                        c.getContext('2d', { alpha: false }).drawImage(imgObj, cx * CW, cy * CH, w, h, 0, 0, w, h);
+                        if (store.size >= 20) store.delete(store.keys().next().value); // 最多留 20 塊，約 18MB
                     }
+                    store.set(key, c);
+                    this.ctx.drawImage(c, cx * CW, cy * CH);
                 }
             } else {
                 // 其他地圖：平鋪背景圖片，覆蓋目前可視區域（已平移座標）
@@ -1538,7 +1553,8 @@ const Game = {
                 }
                 this.ctx.fillStyle = this._bgPattern || '#111';
                 // 與既有設計保持一致：使用世界座標 camera.x/camera.y（座標系已平移）
-                this.ctx.fillRect(this.camera.x, this.camera.y, this.canvas.width, this.canvas.height);
+                // 左上對齊整數、四邊各多一點，震動時邊緣也不會露出來
+                this.ctx.fillRect(Math.floor(this.camera.x) - 32, Math.floor(this.camera.y) - 32, this.canvas.width + 64, this.canvas.height + 64);
             }
         } else {
             // 備用：使用純色背景
@@ -2980,6 +2996,7 @@ const Game = {
         // 應用選角屬性（若有）
         if (this.selectedCharacter) {
             const sc = this.selectedCharacter;
+            this.player._charPerk = sc.survivalPerk || null; // 由 BuffSystem 加上去
             // 角色移動速度倍率（預設為 1.0）
             if (sc.speedMultiplier) {
                 this.player.speed = CONFIG.PLAYER.SPEED * sc.speedMultiplier;
@@ -3752,6 +3769,7 @@ const Game = {
             // 讀取失敗時不影響遊戲
             this.coins = this.coins || 0;
         }
+        this._coinsSynced = this.coins;
 
         // 重置路口車輛計時器
         this.intersectionCarTimer = 0;
@@ -3762,11 +3780,18 @@ const Game = {
      * 存檔金幣
      * 依賴：localStorage 鍵 'game_coins'。
      * 不變式：鍵名、整數化與非負處理不可更動；忽略存檔錯誤。
+     * 只把這頁從上次讀寫之後的增減加到現存數字上。不要整個蓋掉，否則閒置分頁關閉時會把別頁賺的金幣蓋回舊數字。
      */
     saveCoins: function () {
         try {
             const key = 'game_coins';
-            localStorage.setItem(key, String(Math.max(0, Math.floor(this.coins || 0))));
+            const stored = parseInt(localStorage.getItem(key), 10);
+            if (Number.isFinite(stored) && stored >= 0 && Number.isFinite(this._coinsSynced)) {
+                this.coins = stored + ((this.coins || 0) - this._coinsSynced);
+            }
+            this.coins = Math.max(0, Math.floor(this.coins || 0));
+            this._coinsSynced = this.coins;
+            localStorage.setItem(key, String(this.coins));
         } catch (_) {
             // 忽略存檔錯誤
         }

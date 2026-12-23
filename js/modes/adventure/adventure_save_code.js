@@ -127,31 +127,27 @@
     return code;
   }
 
-  // 套用冒險模式引繼碼：只覆蓋 terraria_save，不動主體遊戲任何鍵
-  async function apply(code){
+  // 解開並驗證，不寫任何東西。回傳 { raw } 或 { error }
+  async function read(code){
     try {
       if (typeof code !== 'string' || !code.includes('-') || !code.includes('.')) {
-        alert('冒險模式引繼碼格式錯誤');
-        return false;
+        return { error: '冒險模式引繼碼格式錯誤' };
       }
       const dashIndex = code.indexOf('-');
       const prefix = dashIndex >= 0 ? code.slice(0, dashIndex) : '';
       const rest = dashIndex >= 0 ? code.slice(dashIndex + 1) : '';
       if (!prefix || !prefix.startsWith('ADV')) {
-        alert('這不是冒險模式專用的引繼碼');
-        return false;
+        return { error: '這不是冒險模式專用的引繼碼' };
       }
       const version = parseInt(prefix.slice(3), 10);
       if (!Number.isFinite(version) || version < 1) {
-        alert('冒險模式引繼碼版本不相容');
-        return false;
+        return { error: '冒險模式引繼碼版本不相容' };
       }
       const parts = rest.split('.');
       const encB64 = parts[0];
       const sigB64 = parts.length > 1 ? parts[1] : '';
       if (!encB64 || !sigB64) {
-        alert('冒險模式引繼碼內容缺失');
-        return false;
+        return { error: '冒險模式引繼碼內容缺失' };
       }
       const encBytes = bytesFromB64url(encB64);
       const key = await getKeyStream();
@@ -162,13 +158,11 @@
       const expectedSig = await signPayloadStr(payloadStr);
       const gotSig = bytesFromB64url(sigB64);
       if (gotSig.length !== expectedSig.length) {
-        alert('冒險模式引繼碼驗證失敗');
-        return false;
+        return { error: '冒險模式引繼碼驗證失敗' };
       }
       for (let i=0;i<expectedSig.length;i++){
         if (gotSig[i] !== expectedSig[i]) {
-          alert('冒險模式引繼碼驗證失敗');
-          return false;
+          return { error: '冒險模式引繼碼驗證失敗' };
         }
       }
 
@@ -177,28 +171,43 @@
       try {
         payload = JSON.parse(payloadStr);
       } catch(_){
-        alert('冒險模式引繼碼內容損毀');
-        return false;
+        return { error: '冒險模式引繼碼內容損毀' };
       }
       const raw = (payload && typeof payload.data === 'string') ? payload.data : null;
       if (!raw) {
-        alert('冒險模式引繼碼內容缺少存檔資料');
+        return { error: '冒險模式引繼碼內容缺少存檔資料' };
+      }
+      JSON.parse(raw);
+      return { raw };
+    } catch(_){
+      return { error: '冒險模式引繼碼處理失敗' };
+    }
+  }
+
+  // 套用冒險模式引繼碼：只覆蓋 terraria_save，不動主體遊戲任何鍵。opts.quiet：不跳視窗
+  async function apply(code, opts){
+    const tell = (t) => { if (!(opts && opts.quiet)) alert(t); };
+    try {
+      const got = await read(code);
+      if (got.error) {
+        tell(got.error);
         return false;
       }
+      const raw = got.raw;
 
       // 寫入 terraria_save（這一步會再次驗證 JSON 結構）
       writeTerrariaSaveRaw(raw);
 
-      alert('冒險模式引繼碼套用成功！\n提示：請重新進入「冒險模式 → 異世界」，以載入新的世界存檔。');
+      tell('冒險模式引繼碼套用成功！\n提示：請重新進入「冒險模式 → 異世界」，以載入新的世界存檔。');
       return true;
     } catch(e){
       console.error('套用冒險模式引繼碼錯誤', e);
-      alert('冒險模式引繼碼處理失敗');
+      tell('冒險模式引繼碼處理失敗');
       return false;
     }
   }
 
-  global.AdventureSaveCode = { generate, apply };
+  global.AdventureSaveCode = { generate, read, apply };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 

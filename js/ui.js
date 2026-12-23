@@ -46,6 +46,8 @@ const UI = {
         // 新增：死亡音效切換按鈕
         this.deathSoundToggle = document.getElementById('death-sound-toggle');
         this.deathSoundToggleText = document.getElementById('death-sound-toggle-text');
+        this.damageNumberToggle = document.getElementById('damage-number-toggle');
+        this.damageNumberToggleText = document.getElementById('damage-number-toggle-text');
 
         // 統一綁定技能頁音量滑桿（不改文案與行為）
         try { this.bindVolumeSliders(this.skillsMenu); } catch (_) {}
@@ -53,6 +55,7 @@ const UI = {
         try { this.bindExpSoundToggle(); } catch (_) {}
         // 新增：綁定 死亡音效切換
         try { this.bindDeathSoundToggle(); } catch (_) {}
+        try { this.bindDamageNumberToggle(); } catch (_) {}
 
         // 初始化UI
         this.updateHealthBar(CONFIG.PLAYER.MAX_HEALTH, CONFIG.PLAYER.MAX_HEALTH);
@@ -100,7 +103,8 @@ const UI = {
     
     // 更新計時器
     updateTimer: function(time) {
-        this.timer.textContent = Utils.formatTime(time);
+        const t = Utils.formatTime(time);
+        if (this.timer.textContent !== t) this.timer.textContent = t;
     },
     
     // 更新波次信息
@@ -117,8 +121,10 @@ const UI = {
             const c = Number(current) || 0;
             const m = Number(max) || 0;
             const percentage = m > 0 ? Math.max(0, (c / m) * 100) : 0;
-            if (fillEl) fillEl.style.width = percentage + '%';
-            if (textEl) textEl.textContent = `${Math.floor(c)}/${m}`;
+            // 有變才寫：每格重寫（就算一樣）會讓瀏覽器一直重排。寬度取到 0.1%，看不出差別
+            const w = (Math.round(percentage * 10) / 10) + '%', t = `${Math.floor(c)}/${m}`;
+            if (fillEl && fillEl.style.width !== w) fillEl.style.width = w;
+            if (textEl && textEl.textContent !== t) textEl.textContent = t;
         } catch (_) {}
     },
     /**
@@ -238,6 +244,37 @@ const UI = {
             });
         }
         */
+    },
+    // 停掉遊戲音樂、解除靜音、換回大廳音樂
+    _backToMenuMusic: function() {
+        // 不呼叫 setMuted(false) 以避免其自動恢復生存 BGM（game_music）造成汙染。
+        // 改為直接解除靜音旗標，後續以 stopAllMusic + enterMenu 顯式切入選單音樂。
+        try { if (AudioManager) { AudioManager.isMuted = false; } } catch (_) {}
+        // 先確保停止殘留的音樂，再切入選單場景
+        try { if (AudioManager && AudioManager.stopAllMusic) { AudioManager.stopAllMusic(); } } catch (_) {}
+        try {
+            if (typeof AudioScene !== 'undefined' && AudioScene.enterMenu) {
+                AudioScene.enterMenu();
+            } else if (AudioManager.playMusic) {
+                AudioManager.playMusic('menu_music');
+            }
+        } catch (_) {}
+        // 若因瀏覽器策略未能自動播放，提供一次點擊恢復
+        try {
+            const track = (AudioManager && AudioManager.music) ? AudioManager.music['menu_music'] : null;
+            if (track && track.paused) {
+                document.addEventListener('click', function _restoreMenuMusicOnce(){
+                    try {
+                        if (typeof AudioScene !== 'undefined' && AudioScene.enterMenu) {
+                            AudioScene.enterMenu();
+                        } else if (AudioManager.playMusic) {
+                            AudioManager.playMusic('menu_music');
+                        }
+                    } catch (_) {}
+                    document.removeEventListener('click', _restoreMenuMusicOnce);
+                }, { once: true });
+            }
+        } catch (_) {}
     },
     /**
      * 私有：從結束/勝利畫面返回起始畫面
@@ -427,6 +464,8 @@ const UI = {
                     }
                 } catch(_) {}
                 Game.isGameOver = false;
+                // 單人生存走這條、下面會提早 return，以前漏了切回大廳音樂，大廳會一直沒聲音（CHG-0391）
+                this._backToMenuMusic();
                 
                 // ✅ 組隊模式：顯示成就彈窗（如果有的話）
                 try {
@@ -467,34 +506,7 @@ const UI = {
             }
         } catch(_) {}
         Game.isGameOver = false;
-        // 不呼叫 setMuted(false) 以避免其自動恢復生存 BGM（game_music）造成汙染。
-        // 改為直接解除靜音旗標，後續以 stopAllMusic + enterMenu 顯式切入選單音樂。
-        try { if (AudioManager) { AudioManager.isMuted = false; } } catch (_) {}
-        // 先確保停止殘留的音樂，再切入選單場景
-        try { if (AudioManager && AudioManager.stopAllMusic) { AudioManager.stopAllMusic(); } } catch (_) {}
-        try {
-            if (typeof AudioScene !== 'undefined' && AudioScene.enterMenu) {
-                AudioScene.enterMenu();
-            } else if (AudioManager.playMusic) {
-                AudioManager.playMusic('menu_music');
-            }
-        } catch (_) {}
-        // 若因瀏覽器策略未能自動播放，提供一次點擊恢復
-        try {
-            const track = (AudioManager && AudioManager.music) ? AudioManager.music['menu_music'] : null;
-            if (track && track.paused) {
-                document.addEventListener('click', function _restoreMenuMusicOnce(){
-                    try {
-                        if (typeof AudioScene !== 'undefined' && AudioScene.enterMenu) {
-                            AudioScene.enterMenu();
-                        } else if (AudioManager.playMusic) {
-                            AudioManager.playMusic('menu_music');
-                        }
-                    } catch (_) {}
-                    document.removeEventListener('click', _restoreMenuMusicOnce);
-                }, { once: true });
-            }
-        } catch (_) {}
+        this._backToMenuMusic();
 
         // 回到開始介面後（勝利/失敗流程）顯示成就彈窗與音效，不改動既有流程
         try {
@@ -525,7 +537,8 @@ const UI = {
     // 更新金幣顯示
     updateCoinsDisplay: function(coins) {
         if (this.coinsText) {
-            this.coinsText.textContent = Math.max(0, Math.floor(coins || 0));
+            const t = String(Math.max(0, Math.floor(coins || 0)));
+            if (this.coinsText.textContent !== t) this.coinsText.textContent = t;
         }
     },
     /**
@@ -1681,6 +1694,12 @@ const UI = {
         const crtPct = Math.round(((player.critChanceBonusPct || 0) * 100));
         const pickupPct = Math.round(((player.pickupRangeMultiplier || 1) - 1) * 100);
         const hastePct = Math.round(((player.healthRegenSpeedMultiplier || 1) - 1) * 100);
+        // 迴避＝角色自帶＋天賦＋被動技能，算法跟 Player.takeDamage 一樣
+        let dodge = (player._characterBaseDodgeRate || 0) + (player.dodgeTalentRate || 0);
+        (player.weapons || []).forEach(w => {
+            if (w && ['ABSTRACTION', 'SIXTH_SENSE', 'PON'].includes(w.type) && w.config && Array.isArray(w.config.DODGE_RATES)) dodge += w.config.DODGE_RATES[(w.level || 1) - 1] || 0;
+        });
+        const dodgePct = Math.round(Math.max(0, Math.min(1, dodge)) * 100);
         const defFlat = Math.max(0, ((player.baseDefense || 0) + (player.damageReductionFlat || 0)));
         // 渲染（純文字，不改語系/文案來源）
         sidebar.innerHTML = '';
@@ -1690,6 +1709,7 @@ const UI = {
             { label: 'ATK', value: `+${Math.max(0, atkPct)}%` },
             { label: 'SPD', value: `+${Math.max(0, spdPct)}%` },
             { label: 'CRT', value: `+${Math.max(0, crtPct)}%` },
+            { label: 'Dodge', value: `${dodgePct}%` },
             { label: 'Pickup', value: `+${Math.max(0, pickupPct)}%` },
             { label: 'Haste', value: `+${Math.max(0, hastePct)}%` }
         ];
@@ -1970,9 +1990,33 @@ const UI = {
         // 更新技能、天賦與金幣顯示
         try { this.updateSkillsList(); } catch (_) {}
         try { this.updateTalentsList(); } catch (_) {}
+        try { this._setSkillsMenuButtons(); } catch (_) {}
         this.skillsMenu.classList.remove('hidden');
         // 按鈕點擊音效
         this._playClick();
+    },
+    // 單人才有「繼續／回到大廳」。組隊中途離開會牽涉隊友，先不放（CHG-0391）
+    _setSkillsMenuButtons: function() {
+        const old = document.getElementById('skills-menu-btns');
+        if (old) old.remove();
+        if (Game.multiplayer) return;
+        const phone = document.documentElement.classList.contains('phone-play');
+        window.ModeHud.addMenuButtons('skills', {
+            // 技能多的時候選單要往下捲，所以按鈕放在技能清單上面；手機放最上面
+            before: phone ? this.skillsMenu.querySelector('.skills-toggles') : this.skillsList,
+            resume: () => this.hideSkillsMenu(),
+            home: () => this._leaveSurvival()
+        });
+    },
+    // 單人中途離開：收尾跟打輸一樣（Game.gameOver），只是不播結算影片
+    _leaveSurvival: function() {
+        if (Game.multiplayer) return;
+        Game._gameOverEventSent = true;
+        Game.isGameOver = true;
+        try { AudioManager.stopAllMusic(); AudioManager.stopAllSounds(); } catch (_) {}
+        this.clearLevelUpStateOnGameEnd();
+        document.getElementById('game-screen').classList.add('hidden');
+        this._returnToStartFrom('game-over-screen');
     },
     // 隱藏技能頁（ESC）
     hideSkillsMenu: function() {
@@ -2135,6 +2179,7 @@ _actionHold: function() {
         const refresh = () => {
             const enabled = (typeof AudioManager !== 'undefined') ? (AudioManager.expSoundEnabled !== false) : true;
             label.textContent = enabled ? 'EXP音效：開' : 'EXP音效：關';
+            btn.classList.toggle('is-off', !enabled);
         };
         // 組隊模式修復：UI.init() 會因 Game.reset() 被多次呼叫，只綁定一次避免重複 listener 導致開關無效
         if (this._expSoundToggleBound) {
@@ -2157,6 +2202,26 @@ _actionHold: function() {
         });
     },
 
+    // 傷害數字顯示切換（生存與組隊）。預設開，選擇會記住；只影響顯示，不影響傷害
+    bindDamageNumberToggle: function() {
+        const btn = this.damageNumberToggle;
+        const label = this.damageNumberToggleText;
+        if (!btn || !label || typeof DamageNumbers === 'undefined') return;
+        const refresh = () => {
+            const on = DamageNumbers.enabled !== false;
+            label.textContent = on ? '傷害數字：開' : '傷害數字：關';
+            btn.classList.toggle('is-off', !on);
+        };
+        refresh();
+        if (this._damageNumberToggleBound) return;
+        this._damageNumberToggleBound = true;
+        btn.addEventListener('click', () => {
+            DamageNumbers.setEnabled(DamageNumbers.enabled === false);
+            try { if (typeof AudioManager !== 'undefined') AudioManager.playSound('button_click2'); } catch (_) {}
+            refresh();
+        });
+    },
+
     // 新增：死亡音效切換綁定
     bindDeathSoundToggle: function() {
         const btn = this.deathSoundToggle;
@@ -2165,6 +2230,7 @@ _actionHold: function() {
         const refresh = () => {
             const enabled = (typeof AudioManager !== 'undefined') ? (AudioManager.deathSoundEnabled !== false) : true;
             label.textContent = enabled ? '死亡音效：開' : '死亡音效：關';
+            btn.classList.toggle('is-off', !enabled);
         };
         // 組隊模式修復：UI.init() 會因 Game.reset() 被多次呼叫，只綁定一次避免重複 listener 導致開關無效
         if (this._deathSoundToggleBound) {
@@ -2263,6 +2329,8 @@ _actionHold: function() {
         ult.addEventListener('click', (e) => {
             e.preventDefault();
             e.stopPropagation();
+            const mh = window.phoneModeHooks; // 防禦有自己的大招
+            if (mh && typeof mh.ult === 'function') { mh.ult(); return; }
             if (typeof Game !== 'undefined' && Game.player && typeof Game.player.tryActivateUltimate === 'function') {
                 Game.player.tryActivateUltimate();
             }
@@ -2292,6 +2360,38 @@ _actionHold: function() {
             });
             skills.appendChild(closeBtn);
         }
+
+        // 選角、選圖的「確定」鈕。做的事等於在選中的那張卡上按兩下
+        const addGo = (id, host, cardSel) => {
+            if (!host || document.getElementById(id)) return;
+            const go = document.createElement('button');
+            go.type = 'button';
+            go.id = id;
+            go.className = 'phone-go';
+            go.textContent = '確定';
+            go.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                const card = document.querySelector(cardSel);
+                if (card) card.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            });
+            host.appendChild(go);
+        };
+        addGo('phone-char-go', document.querySelector('#character-select-screen .char-card-wrap'), '#character-select-screen .char-card.phone-picked');
+        addGo('phone-map-go', document.querySelector('#map-select-screen .map-info'), '#map-select-screen .map-grid:not(.hidden) .map-card.phone-picked');
+
+        // 這兩頁的卡片本來沒有「選中」的樣子，手機要看得出按「確定」會進哪一張
+        ['character-select-screen', 'map-select-screen'].forEach((sid) => {
+            const box = document.getElementById(sid);
+            if (box) box.addEventListener('click', (e) => {
+                if (!e.target.closest) return;
+                const card = e.target.closest('.char-card.selectable, .map-card.selectable');
+                if (!card && !e.target.closest('.mode-btn')) return;
+                box.querySelectorAll('.phone-picked').forEach(el => el.classList.remove('phone-picked'));
+                if (card) card.classList.add('phone-picked');
+                this._syncPhoneLandscape();
+            }, true);
+        });
 
         screen.appendChild(pause);
         screen.appendChild(ult);
@@ -2438,6 +2538,10 @@ _actionHold: function() {
             const ult = document.getElementById('phone-ult-btn');
             const confirmBtn = document.getElementById('phone-upgrade-confirm');
             const gameOn = !!(game && !game.classList.contains('hidden'));
+            const charGo = document.getElementById('phone-char-go');
+            const mapGo = document.getElementById('phone-map-go');
+            if (charGo) charGo.disabled = !document.querySelector('#character-select-screen .char-card.phone-picked');
+            if (mapGo) mapGo.disabled = !document.querySelector('#map-select-screen .map-grid:not(.hidden) .map-card.phone-picked');
             const portrait = window.matchMedia
                 ? window.matchMedia('(orientation: portrait)').matches
                 : ((window.innerHeight || 0) > (window.innerWidth || 0));
@@ -2484,6 +2588,11 @@ _actionHold: function() {
                 modeMenuBtn.classList.toggle('hidden', !modeOn);
                 modeMenuBtn.textContent = modeMenuOpen ? '關閉' : '暫停';
             }
+            if (ult && modeOn && typeof hooks.ult === 'function') {
+                ult.classList.toggle('hidden', modeMenuOpen || !hooks.ultShow());
+                ult.classList.toggle('is-ready', hooks.ultReady());
+            }
+            if (ult) ult.classList.toggle('above-bar', !!(modeOn && typeof hooks.ult === 'function'));
             const showChallenge = modeOn && hooks.mode === 'challenge' && !modeMenuOpen;
             const fireBtn = document.getElementById('phone-challenge-fire');
             const dashBtn = document.getElementById('phone-challenge-dash');

@@ -176,6 +176,7 @@ class ExplosionEffect extends Entity {
     }
     
     _showSpecialDamageNumber(value, x, y) {
+        if (typeof DamageNumbers !== 'undefined' && DamageNumbers.enabled === false) return;
         // 由于DamageNumbers不支持自定义颜色和大小，我们需要直接创建DOM元素
         // 使用DamageNumbers的ensureLayer方法来获取或创建layer
         let layer = null;

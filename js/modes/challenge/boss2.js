@@ -364,11 +364,7 @@
         ctx2d.fillRect(x + Math.floor(barW * pct), y, Math.floor(barW * (1 - pct)), barH);
         
         try {
-          ctx2d.font = '14px sans-serif';
-          ctx2d.fillStyle = 'rgba(255,255,255,0.92)';
-          const txt = 'BOSS';
-          const tw = ctx2d.measureText(txt).width;
-          ctx2d.fillText(txt, cx - tw/2, y + barH + 14);
+          global.ChallengeExtra.drawLabel(ctx2d, this, cx, x, y, barW, barH);
         } catch(_) {}
         ctx2d.restore();
 

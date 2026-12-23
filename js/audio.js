@@ -13,7 +13,25 @@ const AudioManager = {
     maxConcurrentDeathSounds: 3,
     _deathConcurrency: 0,
     
+    // 音量記在這台瀏覽器。跟引繼碼無關，不要加進 SaveCode
+    VOLUME_KEY: 'audio_volume',
+    _loadVolume: function() {
+        try {
+            const v = JSON.parse(localStorage.getItem(this.VOLUME_KEY) || 'null');
+            const ok = (n) => typeof n === 'number' && n >= 0 && n <= 1;
+            if (v && ok(v.music)) this.musicVolume = v.music;
+            if (v && ok(v.sound)) this.soundVolume = v.sound;
+        } catch (_) {}
+    },
+    _saveVolume: function() {
+        try {
+            localStorage.setItem(this.VOLUME_KEY, JSON.stringify({ music: this.musicVolume, sound: this.soundVolume }));
+        } catch (_) {}
+    },
+
     init: function() {
+        // 先讀回上次的音量，之後載入的聲音才會用對的大小
+        this._loadVolume();
         // 初始化音效
         this.loadSounds();
         
@@ -234,6 +252,7 @@ const AudioManager = {
     // 設置音效音量
     setSoundVolume: function(volume) {
         this.soundVolume = volume;
+        this._saveVolume();
         
         // 更新所有已加載音效的音量
         for (const key in this.sounds) {
@@ -246,6 +265,7 @@ const AudioManager = {
     // 設置音樂音量
     setMusicVolume: function(volume) {
         this.musicVolume = volume;
+        this._saveVolume();
         
         // 更新所有已加載音樂的音量
         for (const key in this.music) {
@@ -328,3 +348,45 @@ const AudioScene = {
         } catch (_) {}
     }
 };
+
+// 切走再回來，BGM 要自己接回去（所有模式共用）。
+// 切走時各模式會把音樂停掉、main.js 會設成靜音；以前靠每個模式自己恢復，漏寫的就一直沒聲音。
+// 這裡在切走的當下先記住正在放哪一首、放到第幾秒，回來等大家都處理完，還是沒音樂才補上。
+const AudioResume = {
+    away: null, // { name, time, muted }
+    ENDED: ['victory-screen', 'game-over-screen', 'challenge-end-overlay', 'defense-victory-screen', 'defense-gameover-screen'],
+    playing: function() {
+        for (const k in AudioManager.music) { const m = AudioManager.music[k]; if (m && m.paused === false) return k; }
+        return null;
+    },
+    leave: function() {
+        if (this.away) return; // 縮小視窗會連續來兩次，只記第一次
+        const name = this.playing();
+        this.away = { name: name, time: name ? AudioManager.music[name].currentTime || 0 : 0, muted: AudioManager.isMuted };
+    },
+    back: function() {
+        if (!this.away) return;
+        clearTimeout(this._timer);
+        this._timer = setTimeout(() => this.check(), 80); // 讓各模式自己的恢復先跑
+    },
+    check: function() {
+        const s = this.away;
+        if (!s || document.hidden || !document.hasFocus()) return;
+        if (!s.muted) AudioManager.isMuted = false; // 玩家自己按的靜音要留著
+        const now = this.playing(), ended = this.ENDED.some(id => { const e = document.getElementById(id); return e && !e.classList.contains('hidden'); });
+        if (s.muted || !s.name || ended || (now && now !== s.name)) { this.away = null; return; }
+        if (!now) AudioManager.playMusic(s.name);
+        const m = AudioManager.music[s.name];
+        try { if (s.time && Math.abs(m.currentTime - s.time) > 1) m.currentTime = s.time; } catch (_) {}
+        // 瀏覽器可能不准自動播放（手機常見）。沒放成就先留著，下次點畫面或按鍵再試
+        clearTimeout(this._timer);
+        this._timer = setTimeout(() => { if (this.playing()) this.away = null; }, 400);
+    }
+};
+(function() {
+    const on = (t, k, f) => t.addEventListener(k, f, true), leave = () => AudioResume.leave(), back = () => AudioResume.back();
+    on(window, 'blur', leave); on(window, 'pagehide', leave);
+    on(window, 'focus', back); on(window, 'pageshow', back);
+    on(document, 'visibilitychange', () => document.hidden ? leave() : back());
+    on(document, 'pointerdown', back); on(document, 'keydown', back);
+})();

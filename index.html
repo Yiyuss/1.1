@@ -4,10 +4,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>馬桶坐坐V1.1 - 測試板</title>
+  <title>馬桶坐坐V1.1 - 正式版</title>
   <link rel="stylesheet" href="css/style.css">
   <!-- 手機專用覆蓋樣式（PC 不載入） -->
   <link rel="stylesheet" href="css/mobile.css" media="(pointer: coarse), (max-width: 768px)">
+  <link rel="stylesheet" href="css/phone.css" media="(orientation: landscape) and (max-height: 560px)">
   <link rel="preload" as="image" href="assets/images/background3.jpg">
   <link rel="preload" as="image" href="assets/images/background2.jpg">
 </head>
@@ -94,30 +95,7 @@
 
     <!-- 新增：引繼碼介面（生成/輸入/教學），保持既有版型 -->
     <div id="backup-screen" class="screen hidden">
-      <div class="select-card">
-        <h1 class="select-title">引繼碼</h1>
-        <div class="map-desc" style="margin-bottom:12px;">
-          此介面用於跨裝置備份與還原您的進度。<br>
-          提示：本畫面分為「主體遊戲」與「冒險模式」兩組引繼碼，請依照需要選擇對應區塊操作。
-        </div>
-        <div class="map-grid" style="display:block;">
-          <!-- 引繼碼表單由 BACKUP_SECTIONS 生成。主體與冒險版面不合一。 -->
-          <div id="backup-sections-host" style="display:contents;"></div>
-          <div class="content" style="margin-top:16px;">
-            <h2 style="margin:0 0 6px;">教學與注意事項</h2>
-            <ul style="padding-left:18px; line-height:1.6;">
-              <li><strong>主體遊戲引繼碼</strong>：只包含金幣、天賦、成就、解鎖角色等資料，不會備份冒險模式世界。</li>
-              <li><strong>冒險模式引繼碼</strong>：只包含冒險模式「異世界」的自動存檔（地形、玩家道具等），不會改變主體遊戲存檔。</li>
-              <li>跨裝置時，請分別針對「主體遊戲」與「冒險模式」產生並套用對應的引繼碼。</li>
-              <li>若將冒險模式引繼碼貼到主體引繼碼欄位（或相反），系統會顯示版本不相容，請確認貼到正確區塊。</li>
-              <li>生成後請妥善保存，不要公開分享；任何人取得引繼碼都可以還原到相同存檔。</li>
-              <li>若瀏覽器或外掛阻擋剪貼簿，請手動選取輸出欄位內容後按 Ctrl+C 進行複製。</li>
-              <li>若版本更新造成資料欄位調整，系統會盡量維持向下相容，或在失敗時顯示提示訊息。</li>
-            </ul>
-          </div>
-          <button id="backup-back" class="ghost">返回開始畫面</button>
-        </div>
-      </div>
+      <div id="backup-host" class="bk-card"></div> <!-- 內容由 js/backup_screen.js 產生 -->
     </div>
 
     <!-- 成就介面：採用天賦版型（僅搬視覺與描述邏輯） -->
@@ -164,7 +142,6 @@
             <div class="char-preview-name" id="char-preview-name">請先在上方選擇角色</div>
             <div class="char-preview-desc" id="char-preview-desc">這裡會顯示角色介紹與特色。</div>
             <div class="char-preview-skills" id="char-preview-skills"></div>
-            <div class="char-hint">提示：每位角色的初始能力與技能會不同。</div>
           </div>
         </div>
 
@@ -377,14 +354,18 @@
         <div id="skills-menu" class="hidden">
           <div class="skills-title">技能與音量</div>
           <div class="skills-hint">按 ESC 關閉</div>
-          <!-- 左上角：EXP 音效切換按鈕 -->
-          <button id="exp-sound-toggle" class="top-left-icon-btn" aria-label="切換經驗音效">
-            <span id="exp-sound-toggle-text">EXP音效：開</span>
-          </button>
-          <!-- 左上角：死亡音效切換按鈕（位於 EXP 下方） -->
-          <button id="death-sound-toggle" class="top-left-icon-btn" aria-label="切換死亡音效" style="top: 40px; left: 12px;">
-            <span id="death-sound-toggle-text">死亡音效：開</span>
-          </button>
+          <!-- 三個開關排一列。再多一個就會自動換行，不用另外排 -->
+          <div class="skills-toggles">
+            <button type="button" id="exp-sound-toggle" class="skills-toggle-btn" aria-label="切換經驗音效">
+              <span id="exp-sound-toggle-text">EXP音效：開</span>
+            </button>
+            <button type="button" id="death-sound-toggle" class="skills-toggle-btn" aria-label="切換死亡音效">
+              <span id="death-sound-toggle-text">死亡音效：開</span>
+            </button>
+            <button type="button" id="damage-number-toggle" class="skills-toggle-btn" aria-label="切換傷害數字" title="怪很多時會卡的話，關掉會比較順">
+              <span id="damage-number-toggle-text">傷害數字：開</span>
+            </button>
+          </div>
           <div class="skills-volume">
             <div class="volume-row">
               <label for="skills-music-volume">音樂</label>
@@ -539,6 +520,7 @@
     <!-- 生存模式組隊（測試）：Firebase signaling + WebRTC relay-only；僅在生存模式流程中使用 -->
     <!-- 注意：加上版本參數避免 GitHub Pages / 瀏覽器快取舊版 JS 造成規則調試困難 -->
     <script type="module" src="js/multiplayer/survival_online.js?v=2026011304"></script>
+    <script src="js/backup_screen.js"></script>
     <script src="js/main.js"></script>
   </div>
   <!-- 統一的過渡層（所有模式共用，播放 LOAD.mp4） -->

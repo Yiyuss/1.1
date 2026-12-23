@@ -26,33 +26,18 @@
     _barsPaused: false,
     _hasAdvancedBars: false,
     _lastBarsTs: 0,
-    _playerGhost: null,
-    _state: { hp: 0, hpMax: 0, exp: 0, expMax: 100, en: 0, enMax: 0 },
+    _state: { hp: 0, hpMax: 0, en: 0, enMax: 0 },
 
     init(ctx, options){
       this._ctx = ctx;
+      this._phone = document.documentElement.classList.contains('phone-play');
       this._callbacks = options||{};
       try { this._barsPaused = !!document.hidden; } catch(_) { this._barsPaused = false; }
 
       try {
-        const hpBase = (typeof CONFIG !== 'undefined' && CONFIG.PLAYER && CONFIG.PLAYER.MAX_HEALTH) ? CONFIG.PLAYER.MAX_HEALTH : 100;
-        const enMax = (typeof CONFIG !== 'undefined' && CONFIG.ENERGY && CONFIG.ENERGY.MAX) ? CONFIG.ENERGY.MAX : 100;
-        const expBase = (typeof CONFIG !== 'undefined' && CONFIG.EXPERIENCE && CONFIG.EXPERIENCE.LEVEL_UP_BASE) ? CONFIG.EXPERIENCE.LEVEL_UP_BASE : 100;
-        this._playerGhost = {
-          maxHealth: hpBase,
-          health: hpBase,
-          speed: (typeof CONFIG !== 'undefined' && CONFIG.PLAYER && CONFIG.PLAYER.SPEED) ? CONFIG.PLAYER.SPEED : 3,
-          damageReductionFlat: 0,
-          pickupRangeMultiplier: 1.0,
-          healthRegenSpeedMultiplier: 1.0,
-          experienceGainMultiplier: 1.0
-        };
-        try { if (typeof BuffSystem !== 'undefined' && BuffSystem.initPlayerBuffs) BuffSystem.initPlayerBuffs(this._playerGhost); } catch(_){ }
-        try { if (typeof BuffSystem !== 'undefined' && BuffSystem.applyBuffsFromTalents) BuffSystem.applyBuffsFromTalents(this._playerGhost); } catch(_){ }
-        const hpMax = this._playerGhost.maxHealth || hpBase;
-        this._state.hpMax = hpMax; this._state.hp = hpMax;
-        this._state.enMax = enMax; this._state.en = 0;
-        this._state.exp = 0; this._state.expMax = expBase;
+        this._setupBars();
+        this._state.hp = this._state.hpMax = TD_CONFIG.BASE.MAX_HEALTH;
+        this._state.en = 0; this._state.enMax = TDRules.ULT.max;
       } catch(_) {}
 
       try {
@@ -127,10 +112,23 @@
         }, { capture: true });
       }
 
+      try {
+        this._menuAct = {
+          resume: () => this.closeMenu(),
+          home: () => {
+            // 中途離開也記下打到第幾波（無盡沒有終點，不記就白打了）
+            const g = window.debugTDGame;
+            try { if (g && !g.isGameOver && !g.isGameWon && (g.gameState.wave > 0 || g.gameState.isWaveActive)) g.saveRecord(false); } catch(_) {}
+            window.TDDefenseSettlement.returnToMenu();
+          }
+        };
+        window.ModeHud.addMenuButtons('defense', this._menuAct);
+      } catch(_) {}
+
       this.showHUD();
       try {
         const m = document.getElementById('defense-menu');
-        if (m) m.classList.add('hidden');
+        if (m) { m.classList.add('hidden'); m.style.display = ''; } // dispose 會設 none，第二場要打得開
         this._barsPaused = false;
         this._lastBarsTs = performance.now();
       } catch(_) {}
@@ -145,6 +143,7 @@
 
     openMenu(){
       const menu = $('#defense-menu'); if (menu) menu.classList.remove('hidden');
+      if (this._menuAct && this._menuAct.reset) this._menuAct.reset();
       try { if (typeof AudioManager !== 'undefined' && AudioManager.playSound) { AudioManager.playSound('button_click'); } } catch(_) {}
       try { this._pauseStart = performance.now(); } catch(_) {}
       try { this.refreshTalentsList(); } catch(_) {}
@@ -173,55 +172,48 @@
       } catch(_) {}
     },
 
-    setBars({ hp, hpMax, exp, expMax, en, enMax }){
+    setBars({ hp, hpMax, en, enMax }){
       if (Number.isFinite(hp)) this._state.hp = hp;
       if (Number.isFinite(hpMax)) this._state.hpMax = hpMax;
-      if (Number.isFinite(exp)) this._state.exp = exp;
-      if (Number.isFinite(expMax)) this._state.expMax = expMax;
       if (Number.isFinite(en)) this._state.en = en;
       if (Number.isFinite(enMax)) this._state.enMax = enMax;
       this._renderBars();
     },
 
     _renderBars(){
-      const s = this._state;
+      // 有變才寫，不然每一格都會讓瀏覽器重排
+      const put = (e, t) => { if (e && e._t !== t) { e._t = t; e.textContent = t; } };
+      const wide = (e, v) => { if (e && e._w !== v) { e._w = v; e.style.width = v; } };
+      const s = this._state, full = s.enMax > 0 && s.en >= s.enMax;
       const hpPct = s.hpMax > 0 ? Math.max(0, Math.min(100, Math.round(100 * s.hp / s.hpMax))) : 0;
-      const expPct = s.expMax > 0 ? Math.max(0, Math.min(100, Math.round(100 * s.exp / s.expMax))) : 0;
       const enPct = s.enMax > 0 ? Math.max(0, Math.min(100, Math.round(100 * s.en / s.enMax))) : 0;
-      const hf = $('#defense-health-fill'); if (hf) hf.style.width = hpPct + '%';
-      const xf = $('#defense-exp-fill'); if (xf) xf.style.width = expPct + '%';
-      const ef = $('#defense-energy-fill'); if (ef) ef.style.width = enPct + '%';
-      const ht = $('#defense-health-text'); if (ht) ht.textContent = `${Math.max(0, Math.floor(s.hp))}/${Math.max(0, Math.floor(s.hpMax))}`;
-      const xt = $('#defense-exp-text'); if (xt) xt.textContent = `${Math.max(0, Math.floor(s.exp))}/${Math.max(0, Math.floor(s.expMax))}`;
-      const et = $('#defense-energy-text'); if (et) et.textContent = `${Math.max(0, Math.floor(s.en))}/${Math.max(0, Math.floor(s.enMax))}`;
+      const hf = $('#defense-health-fill'); wide(hf, hpPct + '%');
+      const ef = $('#defense-energy-fill'); wide(ef, enPct + '%');
+      const ht = $('#defense-health-text'); put(ht, `${Math.max(0, Math.floor(s.hp))}/${Math.max(0, Math.floor(s.hpMax))}`);
+      const et = $('#defense-energy-text'); put(et, full ? (this._phone ? '可以放！' : '按 Q 放！') : `${Math.max(0, Math.floor(s.en))}/${Math.max(0, Math.floor(s.enMax))}`);
+      if (ef && ef._full !== full) { ef._full = full; ef.style.background = full ? 'linear-gradient(180deg,#ffe27a,#f2a531)' : '#40a9ff'; }
     },
 
-    advanceBars(dt, externallyPaused){
-      const ENERGY_REGEN = 2.0;
-      const HEALTH_TICK_MS = 5000;
-      try {
-        const now = performance.now();
-        if (externallyPaused || this._barsPaused) { this._lastBarsTs = now; return; }
-        this._hasAdvancedBars = true;
-        if (!Number.isFinite(dt)) { dt = Math.max(0, now - (this._lastBarsTs || now)); }
-        this._lastBarsTs = now;
-        const s = this._state;
-        s.en = Math.min(s.enMax, s.en + ENERGY_REGEN * (dt / 1000));
-        const mul = (this._playerGhost && Number.isFinite(this._playerGhost.healthRegenSpeedMultiplier)) ? Math.max(1.0, this._playerGhost.healthRegenSpeedMultiplier) : 1.0;
-        if (!this._healthAcc) this._healthAcc = 0;
-        if (s.hp < s.hpMax) {
-          const effectiveInterval = HEALTH_TICK_MS / mul;
-          this._healthAcc += dt;
-          if (this._healthAcc >= effectiveInterval) {
-            const ticks = Math.floor(this._healthAcc / effectiveInterval);
-            this._healthAcc -= ticks * effectiveInterval;
-            s.hp = Math.min(s.hpMax, s.hp + ticks);
-          }
-        } else {
-          this._healthAcc = 0;
-        }
-        this._renderBars();
-      } catch(_) {}
+    // 左上角＝主堡血量和大招能量，數字都從 TDGame 拿。防禦沒有角色血量和升級
+    advanceBars(){
+      const g = window.debugTDGame;
+      if (!g || !g.gameState) return;
+      const s = this._state, U = TDRules.ULT;
+      s.hp = g.gameState.baseHealth; s.hpMax = g.gameState.maxBaseHealth; s.en = g.energy; s.enMax = U.max;
+      this._renderBars();
+    },
+
+    // 把共用的三條改成防禦用的兩條，加上角色特長
+    _setupBars(){
+      const row = k => { const e = $('#defense-' + k + '-bar'); return e && e.parentNode; };
+      const name = (k, t) => { const r = row(k); if (r) r.querySelector('.cbar-label').textContent = t; };
+      const x = row('exp'); if (x) x.style.display = 'none';
+      name('health', '主堡'); name('energy', '大招');
+      let p = $('#defense-perk');
+      const host = row('energy') && row('energy').parentNode;
+      if (!p && host) { p = document.createElement('div'); p.id = 'defense-perk'; p.style.cssText = 'max-width:330px;font-size:13px;line-height:1.35;font-weight:700;color:#ffe9a8;text-shadow:0 0 3px #000,0 1px 2px #000'; host.appendChild(p); }
+      const sc = (typeof Game !== 'undefined') ? Game.selectedCharacter : null;
+      if (p) p.textContent = sc && sc.defensePerk ? '特長：' + sc.defensePerk.text : '';
     },
 
     _startTimer(){
@@ -240,77 +232,12 @@
       }
     },
 
-    _startBarsDriver(){
-      const ENERGY_REGEN = 2.0;
-      const HEALTH_TICK_MS = 5000;
-      this._lastBarsTs = performance.now();
-      const tick = () => {
-        try {
-          const now = performance.now();
-          if (this._barsPaused) { this._lastBarsTs = now; return; }
-          const dt = Math.max(0, now - this._lastBarsTs);
-          this._lastBarsTs = now;
-          const s = this._state;
-          s.en = Math.min(s.enMax, s.en + ENERGY_REGEN * (dt / 1000));
-          const mul = (this._playerGhost && Number.isFinite(this._playerGhost.healthRegenSpeedMultiplier)) ? Math.max(1.0, this._playerGhost.healthRegenSpeedMultiplier) : 1.0;
-          if (!this._healthAcc) this._healthAcc = 0;
-          if (s.hp < s.hpMax) {
-            const effectiveInterval = HEALTH_TICK_MS / mul;
-            this._healthAcc += dt;
-            if (this._healthAcc >= effectiveInterval) {
-              const ticks = Math.floor(this._healthAcc / effectiveInterval);
-              this._healthAcc -= ticks * effectiveInterval;
-              s.hp = Math.min(s.hpMax, s.hp + ticks);
-            }
-          } else {
-            this._healthAcc = 0;
-          }
-          this._renderBars();
-        } catch(_) {}
-      };
-      if (this._ctx && this._ctx.timers && typeof this._ctx.timers.setInterval === 'function') {
-        this._barsTimer = this._ctx.timers.setInterval(tick, 100);
-      } else {
-        this._barsTimer = setInterval(tick, 100);
-      }
-    },
-
-    gainExperience(amount){
-      try {
-        const mul = (this._playerGhost && this._playerGhost.experienceGainMultiplier != null) ? this._playerGhost.experienceGainMultiplier : 1.0;
-        const add = Math.max(0, Math.floor((amount||0) * mul));
-        this._state.exp = Math.max(0, this._state.exp + add);
-        if (this._state.exp >= this._state.expMax) {
-          this.levelUp();
-        } else {
-          this._renderBars();
-        }
-      } catch(_) {}
-    },
-    levelUp(){
-      try {
-        if (!Number.isFinite(this._state.level)) this._state.level = 1;
-        this._state.level += 1;
-        this._state.exp -= this._state.expMax;
-        const base = (typeof CONFIG !== 'undefined' && CONFIG.EXPERIENCE && CONFIG.EXPERIENCE.LEVEL_UP_BASE) ? CONFIG.EXPERIENCE.LEVEL_UP_BASE : 80;
-        const mul = (typeof CONFIG !== 'undefined' && CONFIG.EXPERIENCE && CONFIG.EXPERIENCE.LEVEL_UP_MULTIPLIER) ? CONFIG.EXPERIENCE.LEVEL_UP_MULTIPLIER : 1.12;
-        this._state.expMax = Math.floor(base * Math.pow(mul, this._state.level - 1));
-        this._renderBars();
-        if (typeof AudioManager !== 'undefined' && AudioManager.playSound) {
-          try { AudioManager.playSound('level_up'); } catch(_) {}
-        }
-      } catch(_) {}
-    },
-
     refreshTalentsList(){
       const list = $('#defense-talents-list'); if (!list) return;
       list.innerHTML = '';
       try {
-        const orderedIds = [
-          'hp_boost','defense_boost','speed_boost','pickup_range_boost','damage_boost',
-          'damage_specialization','crit_enhance','regen_speed_boost','experience_boost','levelup_action_charges',
-          'dodge_enhance','defense_gold_boost'
-        ];
+        // 只列在防禦真的有作用的（表在 docs/ai/TALENTS.md）
+        const orderedIds = ['damage_boost','damage_specialization','crit_enhance','dodge_enhance','defense_gold_boost'];
         const getLv = (id) => (typeof TalentSystem !== 'undefined' && TalentSystem.getTalentLevel) ? (TalentSystem.getTalentLevel(id) || 0) : 0;
         const getDesc = (id) => {
           if (typeof TalentSystem !== 'undefined' && TalentSystem.getHighestTierDescription) {

@@ -132,7 +132,32 @@
         host.setAttribute('data-rendered', '1');
     }
 
-    var ModeHud = { renderModeHuds: renderModeHuds };
+    // 生存（單人）、防禦、挑戰的選單按鈕：繼續、回到大廳。進場或開選單時呼叫，重複呼叫會換掉舊的。
+    // 回大廳要按兩下，因為這一場不會保留；選單關掉再打開會重來。闖關有自己的按鈕（stage/ui.js）。
+    function addMenuButtons(prefix, act) {
+        var menu = document.getElementById(prefix + '-menu');
+        if (!menu) return;
+        var old = document.getElementById(prefix + '-menu-btns');
+        if (old) old.parentNode.removeChild(old);
+        var go = el('button', { type: 'button', className: 'mode-menu-btn', text: '繼續' });
+        var home = el('button', { type: 'button', className: 'mode-menu-btn is-home', text: '回到大廳' });
+        var ask = function (on) {
+            home.classList.toggle('is-ask', on);
+            home.textContent = on ? '再按一次離開，這一場不保留' : '回到大廳';
+        };
+        go.addEventListener('click', function () { ask(false); act.resume(); });
+        home.addEventListener('click', function () {
+            if (!home.classList.contains('is-ask')) { ask(true); return; }
+            ask(false);
+            menu.classList.add('hidden'); // 不走 closeMenu，不然遊戲音樂會又放出來
+            act.home();
+        });
+        // act.before：插在哪個元素前面，不給就放最後
+        menu.insertBefore(el('div', { id: prefix + '-menu-btns', className: 'mode-menu-btns' }, [go, home]), act.before || null);
+        act.reset = function () { ask(false); };
+    }
+
+    var ModeHud = { renderModeHuds: renderModeHuds, addMenuButtons: addMenuButtons };
     root.ModeHud = ModeHud;
     if (typeof document !== 'undefined' && document.getElementById('mode-hud-host')) {
         renderModeHuds();

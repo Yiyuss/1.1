@@ -1,5 +1,8 @@
 (function () {
   const $ = (sel) => document.querySelector(sel);
+  const flip = (el, c, on) => { if (el.classList.contains(c) !== !!on) el.classList.toggle(c, !!on); };
+  // 有變才寫。每一格都重寫文字（就算一樣）會讓瀏覽器一直重排，打久了掉到 30 格（CHG-0379 量過）
+  const put = (el, text) => { text = String(text); if (el && el._t !== text) { el._t = text; el.textContent = text; } };
 
   const TDDefenseDomUI = {
     init(game) {
@@ -7,6 +10,8 @@
       this.root = document.getElementById('defense-ui');
       if (!this.root) return;
 
+      // 上一場的容器如果還在就先拿掉，不然會疊好幾層
+      this.dispose();
       // 建立容器
       this.container = document.createElement('div');
       this.container.id = 'td-dom-ui';
@@ -24,6 +29,12 @@
       this._buildTowerBar();
       this._buildTowerPanel();
       this._buildBasePanel();
+      TDExtraUI.init(game, this.container);
+    },
+
+    dispose() {
+      document.querySelectorAll('#td-dom-ui').forEach(e => e.remove());
+      TDExtraUI.dispose();
     },
 
     _injectStyles() {
@@ -32,30 +43,37 @@
       style.id = 'td-dom-ui-style';
       style.textContent = `
       #td-dom-ui { font-family: "Microsoft JhengHei", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-      .td-top-hud { position:absolute; top:6px; left:50%; transform:translateX(-50%); display:flex; gap:12px; pointer-events:none; }
-      .td-hud-chip { min-width:130px; height:52px; padding:8px 12px 8px 12px; border-radius:12px; background:linear-gradient(180deg, rgba(28,32,42,0.95), rgba(22,26,36,0.9)); box-shadow:0 3px 6px rgba(0,0,0,0.5); display:flex; align-items:center; pointer-events:auto; }
-      .td-hud-chip-icon { width:28px; height:28px; border-radius:50%; margin-right:10px; display:flex; align-items:center; justify-content:center; font-size:18px; }
-      .td-hud-chip-label { font-size:12px; color:#9DB3DA; line-height:1.1; }
-      .td-hud-chip-value { font-size:20px; color:#FFFFFF; font-weight:700; margin-top:2px; }
+      .td-top-hud { position:absolute; top:8px; right:270px; display:flex; gap:6px; pointer-events:none; }
+      .td-hud-chip { min-width:88px; height:42px; padding:4px 9px 4px 6px; box-sizing:border-box; border-radius:12px; background:linear-gradient(180deg, rgba(28,32,42,0.95), rgba(22,26,36,0.9)); box-shadow:0 3px 6px rgba(0,0,0,0.5); display:flex; align-items:center; pointer-events:auto; }
+      .td-hud-chip-icon { width:26px; height:26px; margin-right:6px; background:center/contain no-repeat; image-rendering:pixelated; display:flex; align-items:center; justify-content:center; font-size:18px; }
+      .td-hud-chip-label { font-size:11px; white-space:nowrap; color:#9DB3DA; line-height:1.1; }
+      .td-hud-chip-value { font-size:17px; line-height:1.15; white-space:nowrap; color:#FFFFFF; font-weight:700; margin-top:2px; }
 
-      .td-start-btn { position:absolute; top:10px; right:110px; padding:10px 32px; border-radius:8px; border:2px solid rgba(255,255,255,0.7); background:linear-gradient(180deg,#3ad46c,#1f9f47); color:#fff; font-weight:700; font-size:18px; text-shadow:0 0 4px rgba(0,0,0,0.6); box-shadow:0 3px 0 rgba(0,0,0,0.5); cursor:pointer; pointer-events:auto; }
+      .td-start-btn { position:absolute; top:8px; right:110px; width:150px; height:42px; padding:0; border-radius:8px; border:2px solid rgba(255,255,255,0.7); background:linear-gradient(180deg,#3ad46c,#1f9f47); color:#fff; font-weight:700; font-size:18px; text-shadow:0 0 4px rgba(0,0,0,0.6); box-shadow:0 3px 0 rgba(0,0,0,0.5); cursor:pointer; pointer-events:auto; }
       .td-start-btn.td-disabled { opacity:0.4; cursor:default; }
 
-      .td-build-bar { position:absolute; bottom:18px; left:50%; transform:translateX(-50%); display:flex; gap:22px; pointer-events:none; }
-      .td-build-card { width:250px; height:100px; border-radius:16px; background:linear-gradient(180deg,rgba(28,32,42,0.96),rgba(22,26,36,0.9)); box-shadow:0 6px 12px rgba(0,0,0,0.65); display:flex; align-items:center; padding:0 16px; pointer-events:auto; cursor:pointer; position:relative; overflow:hidden; }
+      .td-build-bar { position:absolute; bottom:18px; left:50%; transform:translateX(-50%); display:flex; gap:9px; pointer-events:none; }
+      .td-build-card { position:relative; box-sizing:border-box; width:164px; height:76px; border-radius:12px; background:linear-gradient(180deg,rgba(28,32,42,0.96),rgba(22,26,36,0.9)); box-shadow:0 6px 12px rgba(0,0,0,0.65); display:flex; align-items:center; padding:0 8px; pointer-events:auto; cursor:pointer; position:relative; overflow:hidden; }
       .td-build-card.disabled { filter:grayscale(0.7); opacity:0.5; cursor:default; }
-      .td-build-icon-wrap { width:72px; height:72px; border-radius:14px; margin-right:18px; padding:4px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.25); }
+      .td-build-key { position:absolute; right:7px; top:5px; font-size:11px; color:#9fb0c8; }
+      .td-build-icon-wrap { flex:0 0 auto; width:54px; height:54px; border-radius:10px; margin-right:9px; padding:4px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,0.25); }
       .td-build-icon-wrap img { width:100%; height:100%; object-fit:cover; border-radius:8px; image-rendering:pixelated; }
       .td-build-main { flex:1; min-width:0; display:flex; flex-direction:column; justify-content:center; }
-      .td-build-title { font-size:20px; font-weight:700; color:#FFFFFF; margin-bottom:2px; text-shadow:0 0 3px rgba(0,0,0,0.6); white-space:nowrap; }
-      .td-build-desc { font-size:13px; color:rgba(180,200,220,0.9); white-space:nowrap; }
-      .td-build-price { position:static; display:inline-flex; align-items:center; gap:4px; align-self:flex-start; margin-top:6px; padding:2px 8px; border-radius:6px; font-size:13px; font-weight:700; color:#fff; background:linear-gradient(180deg,rgba(80,80,80,0.55),rgba(60,60,60,0.5)); box-shadow:0 2px 4px rgba(0,0,0,0.6); line-height:1.2; }
+      .td-build-title { font-size:15px; font-weight:700; color:#FFFFFF; margin-bottom:2px; text-shadow:0 0 3px rgba(0,0,0,0.6); white-space:nowrap; }
+      .td-build-desc { font-size:11px; color:rgba(180,200,220,0.9); white-space:nowrap; }
+      .td-build-price { position:static; display:inline-flex; align-items:center; gap:4px; align-self:flex-start; margin-top:3px; padding:1px 7px; border-radius:6px; font-size:13px; font-weight:700; color:#fff; background:linear-gradient(180deg,rgba(80,80,80,0.55),rgba(60,60,60,0.5)); box-shadow:0 2px 4px rgba(0,0,0,0.6); line-height:1.2; }
       .td-build-price-unit { display:inline; font-size:12px; font-weight:600; }
       .td-build-card.can-afford .td-build-price { background:linear-gradient(180deg,rgba(46,204,113,0.9),rgba(39,174,96,0.85)); }
       .td-build-card.disabled .td-build-price { background:linear-gradient(180deg,rgba(90,90,90,0.7),rgba(60,60,60,0.6)); }
 
       .td-tower-panel { position:absolute; top:120px; right:20px; width:390px; min-height:270px; border-radius:14px; background:linear-gradient(180deg,rgba(23,32,42,0.98),rgba(17,24,32,0.98)); box-shadow:0 10px 20px rgba(0,0,0,0.8); padding-bottom:20px; pointer-events:auto; color:#fff; }
       .td-tower-panel.hidden { display:none; }
+      .td-aim { min-width:130px; height:34px; border-radius:8px; border:1px solid rgba(255,255,255,.4); background:#33506e; color:#fff; font:700 14px "Microsoft JhengHei",sans-serif; cursor:pointer; pointer-events:auto; }
+      .td-branch { display:flex; gap:10px; }
+      .td-br { flex:1; min-height:92px; padding:8px; border-radius:10px; border:2px solid #7fe0ff; background:#24435a; color:#fff; font:13px/1.4 "Microsoft JhengHei",sans-serif; cursor:pointer; text-align:left; pointer-events:auto; }
+      .td-br[data-b="B"] { border-color:#ff8a6b; background:#5a3329; }
+      .td-br b { display:block; font-size:16px; margin-bottom:3px; }
+      .td-br:disabled { opacity:.5; cursor:default; }
       .td-tower-panel-header { height:52px; border-radius:14px 14px 0 0; background:linear-gradient(180deg,rgba(46,204,113,0.97),rgba(39,174,96,0.97)); display:flex; align-items:center; padding:0 18px; font-weight:700; font-size:19px; }
       .td-tower-panel-body { padding:18px 20px 14px; font-size:15px; }
       .td-tower-panel-row { display:flex; justify-content:space-between; margin-bottom:12px; color:rgba(200,220,240,0.95); }
@@ -99,11 +117,11 @@
       this.topHudEl = wrap;
 
       const chips = [
-        { id: 'gold', icon: '💠', label: '消波塊' },
-        { id: 'wave', icon: '🔵', label: '波次' },
-        { id: 'timer', icon: '⏳', label: '準備' },
-        { id: 'remain', icon: '👾', label: '剩餘敵人' },
-        { id: 'kill', icon: '💥', label: '擊殺敵人' }
+        { id: 'gold', label: '消波塊' },
+        { id: 'base', label: '主堡' },
+        { id: 'wave', label: '波次' },
+        { id: 'timer', label: '準備' },
+        { id: 'remain', label: '剩餘敵人' }
       ];
 
       this.chipEls = {};
@@ -111,7 +129,7 @@
         const chip = document.createElement('div');
         chip.className = 'td-hud-chip';
         chip.innerHTML = `
-          <div class="td-hud-chip-icon">${ch.icon}</div>
+          <div class="td-hud-chip-icon" style="background-image:url(${TDArt.url('i_' + ch.id)})"></div>
           <div>
             <div class="td-hud-chip-label">${ch.label}</div>
             <div class="td-hud-chip-value" data-field="${ch.id}">0</div>
@@ -148,11 +166,8 @@
 
       const cfg = this.game.config.TOWERS || {};
       const resourceName = (this.game.config.RESOURCES && this.game.config.RESOURCES.RESOURCE_NAME) || '消波塊';
-      const items = [
-        { id:'buildArrow', type:'ARROW', iconKey:'sniper2', title:cfg.ARROW?.name || '狙擊塔', desc:'高射速單體輸出' },
-        { id:'buildMagic', type:'MAGIC', iconKey:'element2', title:cfg.MAGIC?.name || '元素塔', desc:'元素爆炸範圍' },
-        { id:'buildSlow',  type:'SLOW',  iconKey:'ICE2',    title:cfg.SLOW?.name  || '冰凍塔', desc:'範圍緩速控制' }
-      ];
+      const ICON = { ARROW: 'sniper2', MAGIC: 'element2', SLOW: 'ICE2' };
+      const items = TDRules.TOWER_ORDER.map((type, i) => ({ type, iconKey: ICON[type], art: cfg[type].art, title: cfg[type].name, desc: cfg[type].desc, key: i + 1 }));
       this.buildCards = {};
       items.forEach(it => {
         const card = document.createElement('div');
@@ -166,7 +181,7 @@
             <div class="td-build-title">${it.title}</div>
             <div class="td-build-desc">${it.desc}</div>
             <div class="td-build-price"><span data-role="price">0</span><span class="td-build-price-unit">${resourceName}</span></div>
-          </div>
+          </div><span class="td-build-key">${it.key}</span>
         `;
         card.addEventListener('click', () => {
           if (!this.game || this.game.isPaused || this.game.isGameOver || this.game.isGameWon) return;
@@ -176,7 +191,8 @@
         });
         // 設定圖示
         const img = card.querySelector('[data-role="icon"]');
-        if (img && this.game.resources && this.game.resources.getImage) {
+        if (img && it.art) { img.src = TDArt.url(it.art); img.style.objectFit = 'contain'; }
+        else if (img && this.game.resources && this.game.resources.getImage) {
           const res = this.game.resources.getImage(it.iconKey) || this.game.resources.getImage(it.iconKey + '.png');
           if (res) img.src = res.src;
         }
@@ -203,6 +219,18 @@
             <span class="td-tower-panel-row-label">射速</span>
             <span class="td-tower-panel-row-value" data-role="rate">0/s</span>
           </div>
+          <div class="td-tower-panel-row">
+            <span class="td-tower-panel-row-label">效果</span>
+            <span class="td-tower-panel-row-value" data-role="extra"></span>
+          </div>
+          <div class="td-tower-panel-row" data-role="aimrow">
+            <span class="td-tower-panel-row-label">先打誰</span>
+            <button type="button" class="td-aim" data-role="aim"></button>
+          </div>
+          <div class="td-branch" data-role="branch">
+            <button type="button" class="td-br" data-b="A"></button>
+            <button type="button" class="td-br" data-b="B"></button>
+          </div>
         </div>
         <div class="td-tower-panel-footer">
           <button class="td-btn td-btn-green" data-role="upgrade"></button>
@@ -217,8 +245,20 @@
         range: panel.querySelector('[data-role="range"]'),
         rate:  panel.querySelector('[data-role="rate"]'),
         upBtn: panel.querySelector('[data-role="upgrade"]'),
-        sellBtn: panel.querySelector('[data-role="sell"]')
+        sellBtn: panel.querySelector('[data-role="sell"]'),
+        extra: panel.querySelector('[data-role="extra"]'),
+        aim: panel.querySelector('[data-role="aim"]'),
+        aimRow: panel.querySelector('[data-role="aimrow"]'),
+        branch: panel.querySelector('[data-role="branch"]')
       };
+      this.towerEls.aim.addEventListener('click', () => {
+        const t = this.game && this.game.selectedTower, P = TDRules.PRIORITY;
+        if (t) t.targetPriority = P[(P.findIndex(p => p[0] === t.targetPriority) + 1) % P.length][0];
+      });
+      this.towerEls.branch.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+        const t = this.game && this.game.selectedTower;
+        if (t && t.needBranch()) this.game.upgradeTower(t, b.dataset.b);
+      }));
 
       this.towerEls.upBtn.addEventListener('click', () => {
         if (!this.game || !this.game.selectedTower) return;
@@ -325,7 +365,7 @@
       
       // 更新生命值
       if (this.baseEls.health) {
-        this.baseEls.health.textContent = `${gameState.baseHealth || 0}/${gameState.maxBaseHealth || 0}`;
+        put(this.baseEls.health, `${gameState.baseHealth || 0}/${gameState.maxBaseHealth || 0}`);
       }
 
       // 更新技能狀態
@@ -336,9 +376,9 @@
       if (this.baseEls.chainLightning) {
         const toggle = this.baseEls.chainLightning.querySelector('[data-role="toggle"]');
         if (toggle) {
-          toggle.classList.toggle('active', chainLightning.enabled);
+          flip(toggle, 'active', chainLightning.enabled);
         }
-        this.baseEls.chainLightning.classList.toggle('disabled', !isUnlocked);
+        flip(this.baseEls.chainLightning, 'disabled', !isUnlocked);
         if (!isUnlocked) {
           this.baseEls.chainLightning.style.filter = 'grayscale(1)';
         } else {
@@ -349,9 +389,9 @@
       if (this.baseEls.heal) {
         const toggle = this.baseEls.heal.querySelector('[data-role="toggle"]');
         if (toggle) {
-          toggle.classList.toggle('active', heal.enabled);
+          flip(toggle, 'active', heal.enabled);
         }
-        this.baseEls.heal.classList.toggle('disabled', !isUnlocked);
+        flip(this.baseEls.heal, 'disabled', !isUnlocked);
         if (!isUnlocked) {
           this.baseEls.heal.style.filter = 'grayscale(1)';
         } else {
@@ -382,25 +422,25 @@
 
       // 更新 HUD
       if (this.chipEls) {
-        if (this.chipEls.gold)   this.chipEls.gold.textContent   = String(Math.max(0, Math.floor(st.gold || 0)));
-        if (this.chipEls.wave)   this.chipEls.wave.textContent   = `${Math.min(this.game.config.GAME.MAX_WAVES, (st.wave || 0) + 1)}/${this.game.config.GAME.MAX_WAVES}`;
+        if (this.chipEls.gold)   put(this.chipEls.gold, String(Math.max(0, Math.floor(st.gold || 0))));
+        if (this.chipEls.wave)   put(this.chipEls.wave, this.game.config.DIFF.endless ? `第${(st.wave || 0) + 1}波` : `${Math.min(this.game.config.GAME.MAX_WAVES, (st.wave || 0) + 1)}/${this.game.config.GAME.MAX_WAVES}`);
         const prepSeconds = Math.max(0, Math.ceil(st.wavePrepTimer || 0));
-        const activeSeconds = Math.max(0, Math.floor(this.game.config.GAME.WAVE_TIME_LIMIT - (st.waveTimer || 0)));
+        // 以前開打後固定顯示 90s，那個數字從來沒在倒數
         const countdownValue = st.isWaveActive
-          ? (prepSeconds > 0 ? `${prepSeconds}s` : `${activeSeconds}s`)
+          ? (prepSeconds > 0 ? `${prepSeconds}秒` : '戰鬥中')
           : '待命';
-        if (this.chipEls.timer)  this.chipEls.timer.textContent  = countdownValue;
-        const remain = this.game.enemyManager ? this.game.enemyManager.getEnemyCount() : 0;
-        if (this.chipEls.remain) this.chipEls.remain.textContent = String(remain);
-        if (this.chipEls.kill)   this.chipEls.kill.textContent   = String(st.enemiesKilled || 0);
+        if (this.chipEls.timer)  put(this.chipEls.timer, countdownValue);
+        const remain = this.game.enemyManager ? this.game.enemyManager.getEnemyCount() + (st.isWaveActive ? st.waveSpawnQueue.length : 0) : 0;
+        if (this.chipEls.remain) put(this.chipEls.remain, String(remain));
+        if (this.chipEls.base)   put(this.chipEls.base, String(Math.max(0, Math.ceil(st.baseHealth))));
       }
 
       // 更新開始/跳過按鈕
       if (this.startBtn) {
         const label = this._getStartLabel();
-        this.startBtn.textContent = label;
+        put(this.startBtn, label);
         const disabled = this.game.isGameOver || this.game.isGameWon || label === '波次進行中';
-        this.startBtn.classList.toggle('td-disabled', !!disabled);
+        flip(this.startBtn, 'td-disabled', !!disabled);
       }
 
       // 更新建造卡片金額與可買狀態
@@ -409,13 +449,14 @@
           const card = this.buildCards[type];
           const priceEl = card.querySelector('[data-role="price"]');
           const cost = this._getTowerCost(type);
-          if (priceEl) priceEl.textContent = String(cost);
+          if (priceEl) put(priceEl, String(cost));
           const canAfford = st.gold >= cost;
-          card.classList.toggle('can-afford', canAfford);
-          card.classList.toggle('disabled', !canAfford);
+          flip(card, 'can-afford', canAfford);
+          flip(card, 'disabled', !canAfford);
         });
       }
 
+      TDExtraUI.update(this.game);
       // 更新防禦塔資訊面板
       this._updateTowerPanel();
       
@@ -442,24 +483,39 @@
       const cfg = t.config || {};
       const lvl = t.level != null ? (t.level + 1) : 1;
       this.towerPanel.classList.remove('hidden');
-      if (this.towerEls.title) this.towerEls.title.textContent = `${cfg.name || ''} (等級 ${lvl})`;
-      if (this.towerEls.dmg)   this.towerEls.dmg.textContent   = String(t.damage || 0);
-      if (this.towerEls.range) this.towerEls.range.textContent = String(t.range || 0);
-      if (this.towerEls.rate)  this.towerEls.rate.textContent  = `${(1000 / (t.fireRate || 1)).toFixed(1)}/秒`;
+      if (this.towerEls.title) put(this.towerEls.title, `${cfg.name || ''}${t.branch ? '・' + t.mod.name : ''}（等級 ${lvl}）`);
+      if (this.towerEls.dmg)   put(this.towerEls.dmg, t.type === 'SPEAKER' ? '—' : String(t.damage || 0) + (t.boost ? `　+${Math.round(t.boost * 100)}%` : ''));
+      if (this.towerEls.range) put(this.towerEls.range, String(t.range || 0));
+      if (this.towerEls.rate)  put(this.towerEls.rate, t.type === 'SPEAKER' ? '—' : `${(1000 / (t.fireRate || 1) * (1 + (t.haste || 0))).toFixed(1)}/秒`);
+      const more = [];
+      if (t.type === 'SPEAKER') more.push(`旁邊的塔傷害 +${Math.round(t.buff * 100)}%`);
+      if (t.splashRadius) more.push(`爆炸範圍 ${t.splashRadius}`);
+      if (t.slowEffect) more.push(`速度剩 ${Math.round(t.slowEffect * 100)}%，${(t.slowDuration / 1000).toFixed(1)} 秒`);
+      put(this.towerEls.extra, more.join('、') || '單體攻擊');
+      this.towerEls.aimRow.style.display = t.type === 'SPEAKER' ? 'none' : '';
+      put(this.towerEls.aim, (TDRules.PRIORITY.find(p => p[0] === t.targetPriority) || TDRules.PRIORITY[0])[1]);
+      const pick = !!(t.needBranch && t.needBranch());
+      this.towerEls.branch.style.display = pick ? '' : 'none';
+      this.towerEls.upBtn.style.display = pick ? 'none' : '';
+      if (pick) this.towerEls.branch.querySelectorAll('button').forEach(b => {
+        const m = cfg.branches[b.dataset.b], html = `<b>${m.name} ${b.dataset.b === 'A' ? 'Z' : 'C'}</b>${m.desc}<br>${t.getUpgradeCost()} 消波塊`;
+        if (b._h !== html) { b._h = html; b.innerHTML = html; }
+        b.disabled = this.game.gameState.gold < t.getUpgradeCost();
+      });
 
       const upCost = t.getUpgradeCost ? t.getUpgradeCost() : 0;
       if (this.towerEls.upBtn) {
         if (upCost > 0) {
-          this.towerEls.upBtn.textContent = `升級Z\n${upCost}${this.game.config.RESOURCES.RESOURCE_NAME}`;
-          this.towerEls.upBtn.classList.toggle('disabled', this.game.gameState.gold < upCost);
+          put(this.towerEls.upBtn, `升級Z\n${upCost}${this.game.config.RESOURCES.RESOURCE_NAME}`);
+          flip(this.towerEls.upBtn, 'disabled', this.game.gameState.gold < upCost);
         } else {
-          this.towerEls.upBtn.textContent = '已達最高等級';
+          put(this.towerEls.upBtn, '已達最高等級');
           this.towerEls.upBtn.classList.add('disabled');
         }
       }
       const sellPrice = t.getSellPrice ? t.getSellPrice() : 0;
       if (this.towerEls.sellBtn) {
-        this.towerEls.sellBtn.textContent = `出售X\n${sellPrice}${this.game.config.RESOURCES.RESOURCE_NAME}`;
+        put(this.towerEls.sellBtn, `出售X\n${sellPrice}${this.game.config.RESOURCES.RESOURCE_NAME}`);
       }
     }
   };

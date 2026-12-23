@@ -168,7 +168,7 @@ const ResourceLoader = {
 
             const audio = new Audio();
             audio.src = src;
-            audio.volume = AudioManager.soundVolume || 0.7;
+            audio.volume = (typeof AudioManager.soundVolume === 'number') ? AudioManager.soundVolume : 0.7;
 
             // 音效加載完成
             audio.addEventListener('canplaythrough', () => {
@@ -216,7 +216,7 @@ const ResourceLoader = {
 
             const audio = new Audio();
             audio.src = src;
-            audio.volume = AudioManager.musicVolume || 0.5;
+            audio.volume = (typeof AudioManager.musicVolume === 'number') ? AudioManager.musicVolume : 0.5;
             audio.loop = true;
 
             // BGM加載完成

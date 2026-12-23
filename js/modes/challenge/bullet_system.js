@@ -34,6 +34,8 @@
     lasers: [],
     emitters: [],
     _acc: 0,
+    _later: [],
+    speedMul: 1,
     _canvas: null,
     _defaultDamage: 20,
     // 挑戰模式專用雪碧圖加載（避免污染主遊戲）
@@ -49,6 +51,9 @@
       this.bullets.length = 0;
       this.friendlyBullets.length = 0;
       this.emitters.length = 0;
+      this.lasers.length = 0;
+      this._later.length = 0;
+      this.speedMul = Number(opts.speedMul) > 0 ? Number(opts.speedMul) : 1; // 困難難度的子彈速度
       
       // 延遲載入雪碧圖（避免阻塞初始化）
       setTimeout(() => this._ensureBulletImage(), 0);
@@ -56,19 +61,11 @@
 
     // 確保雪碧圖已載入（延遲載入機制）
     _ensureBulletImage(){
-      console.log('[ChallengeBulletSystem] _ensureBulletImage called:', {
-        hasBulletImage: !!this._bulletImage,
-        bulletImageLoading: this._bulletImageLoading,
-        bulletImageReady: this._bulletImageReady
-      });
-      
       if (!this._bulletImage && !this._bulletImageLoading) {
         this._bulletImageLoading = true;
-        console.log('[ChallengeBulletSystem] Starting to load bullet.png...');
         try {
           const img = new Image();
           img.onload = () => { 
-            console.log('[ChallengeBulletSystem] bullet.png loaded successfully!');
             this._bulletImage = img; 
             this._bulletImageReady = true;
             this._bulletImageLoading = false;
@@ -87,7 +84,6 @@
           console.error('[ChallengeBulletSystem] Exception while loading bullet.png');
         }
       } else {
-        console.log('[ChallengeBulletSystem] bullet.png already loaded or loading in progress');
       }
     },
 
@@ -95,10 +91,14 @@
       this.bullets.length = 0;
       this.friendlyBullets.length = 0;
       this.lasers.length = 0;
+      this._later.length = 0;
       // 安全停止所有發射器
       for (const e of this.emitters) { e.alive = false; }
       this.emitters.length = 0;
     },
+
+    // 延後出彈。跟著遊戲時間走，暫停會停、離開會清掉；用 setTimeout 的話暫停時照樣冒出來
+    later(fn, ms){ this._later.push({ fn, t: Math.max(0, ms || 0) }); },
 
     setEnabled(flag){ this.enabled = !!flag; },
 
@@ -137,27 +137,6 @@
         dead: false,
       };
       this.bullets.push(bullet);
-      
-      // Debug: Log bullet creation (only for micro bullets to avoid spam)
-      if (bullet.size >= 10) {
-        console.log(`[ChallengeBulletSystem] Bullet created:`, {
-          size: bullet.size,
-          color: bullet.color,
-          hasSpriteAnimation: !!bullet.spriteAnimation,
-          bulletIndex: this.bullets.length - 1,
-          position: { x: bullet.x, y: bullet.y }
-        });
-      }
-      
-      // Debug: Log all bullets with sprite animation
-      if (bullet.spriteAnimation && bullet.spriteAnimation.enabled) {
-        console.log(`[ChallengeBulletSystem] Sprite bullet created:`, {
-          size: bullet.size,
-          color: bullet.color,
-          spriteAnimation: bullet.spriteAnimation,
-          position: { x: bullet.x, y: bullet.y }
-        });
-      }
       
       return bullet; // Return the bullet so patterns can modify it
     },
@@ -220,6 +199,11 @@
     update(dt){
       if (!this.enabled) return;
       const step = Math.max(0.001, (dt||16) / 16); // 相對於 60FPS 的時間步長
+      if (this._later.length) {
+        const due = [];
+        this._later = this._later.filter(q => { q.t -= dt; if (q.t > 0) return true; due.push(q); return false; });
+        for (const q of due) { try { q.fn(); } catch(_){} }
+      }
       // 更新發射器
       for (const e of this.emitters) {
         if (!e.alive) continue;
@@ -263,8 +247,8 @@
         }
 
         // 位置更新
-        b.x += b.vx * step;
-        b.y += b.vy * step;
+        b.x += b.vx * step * this.speedMul;
+        b.y += b.vy * step * this.speedMul;
 
         // 雪碧圖動畫更新
         if (b.spriteAnimation && b.spriteAnimation.enabled) {
@@ -509,10 +493,27 @@
       this.drawFriendly(ctx);
     },
 
+    // 子彈長相一樣的只畫一次，存成兩倍大的小圖重複貼。以前每顆每格都重建漸層，幾百顆就很卡
+    _sprites: new Map(),
+    _sprite(key, hw, hh, paint){
+      let c = this._sprites.get(key);
+      if (c) return c;
+      if (this._sprites.size > 500) this._sprites.clear();
+      c = document.createElement('canvas');
+      c.width = Math.ceil(hw) * 4; c.height = Math.ceil(hh) * 4;
+      const g = c.getContext('2d');
+      g.scale(2, 2); g.translate(Math.ceil(hw), Math.ceil(hh));
+      paint(g);
+      this._sprites.set(key, c);
+      return c;
+    },
+    _stamp(ctx, c, x, y){ ctx.drawImage(c, x - c.width / 4, y - c.height / 4, c.width / 2, c.height / 2); },
+
     // 上層：敵人彈幕與雷射（完全不透明、中心白＋漸層＋深色外框）
     drawEnemy(ctx){
       if (!this.enabled || !ctx) return;
       ctx.save();
+      ctx.imageSmoothingEnabled = true; // 小圖是兩倍大，縮回來要平滑
       // 雷射先畫（位於敵彈下層，但與敵彈在同一上層 canvas）
       for (const L of this.lasers){
         const age = L.age||0, life = L.life||1; const t = Math.max(0, Math.min(1, age / Math.max(1, life)));
@@ -537,36 +538,12 @@
       }
       // 敵人彈幕（圓形／橢圓）：中心白更大、往外同色漸層、最外層深色外框；完全不透明
       for (const b of this.bullets) {
-        // Debug: Log bullet drawing (for sprite bullets to debug)
-        if (b.spriteAnimation && b.spriteAnimation.enabled) {
-          console.log(`[ChallengeBulletSystem] Drawing sprite bullet:`, {
-            size: b.size,
-            color: b.color,
-            hasSpriteAnimation: !!(b.spriteAnimation && b.spriteAnimation.enabled),
-            position: { x: b.x, y: b.y }
-          });
-        }
-        
         const baseColor = b.color || '#ffffff';
-        const borderColor = adjustColor(baseColor, 0.68); // 同色系略深
-        const midColor = adjustColor(baseColor, 1.0);
+        const borderColor = () => adjustColor(baseColor, 0.68); // 同色系略深
+        const midColor = () => adjustColor(baseColor, 1.0);
         // 雪碧圖動畫繪製（優先處理）
         let spriteDrawn = false;
         if (b.spriteAnimation && b.spriteAnimation.enabled) {
-          // Debug: Log ALL sprite bullets to see if they're being processed
-          console.log(`[ChallengeBulletSystem] Processing sprite bullet (ALL):`, {
-            size: b.size,
-            hasSpriteAnimation: !!b.spriteAnimation,
-            enabled: b.spriteAnimation.enabled,
-            currentFrame: b.spriteAnimation.currentFrame,
-            position: { x: b.x, y: b.y },
-            color: b.color,
-            bulletImageReady: this._bulletImageReady,
-            bulletImage: !!this._bulletImage,
-            bulletImageComplete: this._bulletImage ? this._bulletImage.complete : false,
-            bulletImageLoading: this._bulletImageLoading
-          });
-          
           // 確保圖片已載入
           this._ensureBulletImage();
           
@@ -577,15 +554,6 @@
           } else if (typeof Game !== 'undefined' && Game.images && Game.images.bullet && Game.images.bullet.complete) {
             img = Game.images.bullet;
           }
-          
-          // Log image status for sprite bullets
-          console.log(`[ChallengeBulletSystem] Image status:`, {
-            img: !!img,
-            bulletImageReady: this._bulletImageReady,
-            bulletImage: !!this._bulletImage,
-            gameImages: !!(typeof Game !== 'undefined' && Game.images),
-            gameBulletImage: !!(typeof Game !== 'undefined' && Game.images && Game.images.bullet)
-          });
           
           if (img) {
             ctx.save();
@@ -607,19 +575,6 @@
             const size = b.size || 24;
             const halfSize = size / 2;
             
-            console.log(`[ChallengeBulletSystem] Drawing sprite frame:`, {
-              currentFrame,
-              row,
-              col,
-              sx,
-              sy,
-              drawSize: size,
-              bulletX: b.x,
-              bulletY: b.y,
-              drawX: b.x - halfSize,
-              drawY: b.y - halfSize,
-              imageLoaded: !!img
-            });
             
             // 繪製雪碧圖
             ctx.globalAlpha = 1.0;
@@ -649,7 +604,6 @@
             } else {
               // 如果圖片完全沒有載入（包括不在載入中），則使用常規繪製
               // 這確保即使雪碧圖失效，子彈仍然可見
-              console.log(`[ChallengeBulletSystem] Sprite image not available, falling back to regular drawing for size ${b.size} bullet`);
             }
           }
         }
@@ -669,12 +623,12 @@
             const alpha = 0.35 * (1 - t);
             const px = b.trail[i].x, py = b.trail[i].y;
             const rr = Math.max(2, Math.floor(Math.min(b.rx||b.size||4, b.ry||b.size||4) * 0.8));
-            const g = ctx.createRadialGradient(px, py, 0, px, py, rr);
-            g.addColorStop(0, '#ffffff');
-            g.addColorStop(1, 'rgba(255,255,255,0)');
             ctx.globalAlpha = alpha;
-            ctx.fillStyle = g;
-            ctx.beginPath(); ctx.arc(px, py, rr, 0, TAU); ctx.fill();
+            this._stamp(ctx, this._sprite('t' + rr, rr, rr, g2 => {
+              const g = g2.createRadialGradient(0, 0, 0, 0, 0, rr);
+              g.addColorStop(0, '#ffffff'); g.addColorStop(1, 'rgba(255,255,255,0)');
+              g2.fillStyle = g; g2.beginPath(); g2.arc(0, 0, rr, 0, TAU); g2.fill();
+            }), px, py);
           }
           ctx.restore();
         }
@@ -685,18 +639,14 @@
           ctx.translate(b.x, b.y);
           ctx.rotate(b.rotation || 0);
           // 線性漸層（大軸方向）中間白，兩端回到同色
-          const grd = ctx.createLinearGradient(-rx, 0, rx, 0);
-          grd.addColorStop(0.0, midColor);
-          grd.addColorStop(0.5, '#ffffff');
-          grd.addColorStop(1.0, midColor);
+          const lw = Math.max(2, Math.floor(Math.max(rx, ry) * 0.18));
           ctx.globalAlpha = 1.0;
-          ctx.fillStyle = grd;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
-          ctx.fill();
-          ctx.strokeStyle = borderColor;
-          ctx.lineWidth = Math.max(2, Math.floor(Math.max(rx, ry) * 0.18));
-          ctx.stroke();
+          this._stamp(ctx, this._sprite('e' + baseColor + '|' + Math.round(rx * 2) + '|' + Math.round(ry * 2), rx + lw, ry + lw, g => {
+            const grd = g.createLinearGradient(-rx, 0, rx, 0);
+            grd.addColorStop(0.0, midColor()); grd.addColorStop(0.5, '#ffffff'); grd.addColorStop(1.0, midColor());
+            g.fillStyle = grd; g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, TAU); g.fill();
+            g.strokeStyle = borderColor(); g.lineWidth = lw; g.stroke();
+          }), 0, 0);
           ctx.restore();
         } else {
           const r = b.size || 4;
@@ -743,24 +693,17 @@
             }
           } else {
             // 普通子彈的原始繪製邏輯
-            const grd = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, r);
-            // 擴大白色核心（參考圖）：約 46% 半徑皆為白
-            grd.addColorStop(0.00, '#ffffff');
-            grd.addColorStop(0.46, '#ffffff');
-            // 白外圈形成同色高亮環（略亮於基色）
-            grd.addColorStop(0.62, adjustColor(baseColor, 1.10));
-            // 外圍回到基色，同時保留厚外框
-            grd.addColorStop(0.88, midColor);
-            grd.addColorStop(1.00, midColor);
+            const lw = Math.max(2, Math.floor(r * 0.22));
             ctx.globalAlpha = 1.0;
-            ctx.fillStyle = grd;
-            ctx.beginPath();
-            ctx.arc(b.x, b.y, r, 0, TAU);
-            ctx.fill();
-            // 外框：加深同色系，避免透明邊緣
-            ctx.strokeStyle = borderColor;
-            ctx.lineWidth = Math.max(2, Math.floor(r * 0.22));
-            ctx.stroke();
+            this._stamp(ctx, this._sprite('c' + baseColor + '|' + Math.round(r * 2), r + lw, r + lw, g => {
+              const grd = g.createRadialGradient(0, 0, 0, 0, 0, r);
+              // 白色核心約 46% 半徑，外面一圈同色高亮，再回到基色
+              grd.addColorStop(0.00, '#ffffff'); grd.addColorStop(0.46, '#ffffff');
+              grd.addColorStop(0.62, adjustColor(baseColor, 1.10));
+              grd.addColorStop(0.88, midColor()); grd.addColorStop(1.00, midColor());
+              g.fillStyle = grd; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill();
+              g.strokeStyle = borderColor(); g.lineWidth = lw; g.stroke(); // 外框：同色系略深
+            }), b.x, b.y);
           }
         }
       }
@@ -771,17 +714,15 @@
     drawFriendly(ctx){
       if (!this.enabled || !ctx) return;
       ctx.save();
+      ctx.imageSmoothingEnabled = true;
       for (const f of this.friendlyBullets) {
         const r = f.size || 6;
-        const grd = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
-        grd.addColorStop(0, f.color);
-        grd.addColorStop(0.65, f.color);
-        grd.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.globalAlpha = 0.45; // 半透明，避免與敵彈視覺衝突
-        ctx.fillStyle = grd;
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, r, 0, TAU);
-        ctx.fill();
+        this._stamp(ctx, this._sprite('f' + f.color + r, r, r, g => {
+          const grd = g.createRadialGradient(0, 0, 0, 0, 0, r);
+          grd.addColorStop(0, f.color); grd.addColorStop(0.65, f.color); grd.addColorStop(1, 'rgba(255,255,255,0)');
+          g.fillStyle = grd; g.beginPath(); g.arc(0, 0, r, 0, TAU); g.fill();
+        }), f.x, f.y);
       }
       ctx.restore();
     },

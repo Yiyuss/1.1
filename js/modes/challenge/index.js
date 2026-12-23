@@ -236,7 +236,10 @@ function safePlayShura(ctx) {
       } catch(_) {
         player.speed = speedBase * EXTRA_SPEED_SCALE;
       }
+      const perk = window.ChallengeExtra.perk(); // 角色特長，見 docs/ai/CHALLENGE.md
+      if (perk.speed) player.speed *= perk.speed;
       let clickTarget = null;
+      let waiting = true; // 還在選難度，先不要動
       // 初始化時檢查頁面可見性：如果頁面可見，確保不會被錯誤暫停
       let paused = (document.hidden || document.visibilityState !== 'visible') ? true : false;
       const keys = { up:false, down:false, left:false, right:false, fire:false, dash:false, shift:false };
@@ -297,6 +300,7 @@ function safePlayShura(ctx) {
         window.CHALLENGE_PLAYER = Object.assign({}, window.CHALLENGE_PLAYER||{}, {
           invulnerabilitySource: null,
           grazeBuffer: _gb,
+          pickupRangeMultiplier: (player.pickupRangeMultiplier || 1) * (perk.pickup || 1),
           isDashing: false
         });
       } catch(_){}
@@ -310,6 +314,7 @@ function safePlayShura(ctx) {
           let musicKey = 'shura_music';
           if (_selectedMapId === 'challenge-2') musicKey = 'boss2_music';
           else if (_selectedMapId === 'challenge-3') musicKey = 'boss3_music';
+          else if (_selectedMapId === 'challenge-4') musicKey = 'boss4_music';
           const track = (typeof AudioManager !== 'undefined' && AudioManager.music) ? AudioManager.music[musicKey] : null;
           
           // 如果音樂正在播放，不需要做任何事
@@ -436,7 +441,7 @@ function safePlayShura(ctx) {
       // 測試功能：CTRL+M 直接獲勝
       ctx.events.on(document, 'keydown', (e) => {
         try {
-          if ((e.ctrlKey || e.metaKey) && (e.key === 'm' || e.key === 'M' || e.code === 'KeyM')) {
+          if (window.ADMIN_LOCAL === true && (e.ctrlKey || e.metaKey) && (e.key === 'm' || e.key === 'M' || e.code === 'KeyM')) {
             if (boss && boss.alive) {
               // 設置 BOSS 為死亡狀態，觸發勝利邏輯
               boss.alive = false;
@@ -762,7 +767,7 @@ function safePlayShura(ctx) {
           if (keys.dash && !player._dashLatch) {
             player._dashLatch = true;
             const ok = (typeof window.ChallengeUI !== 'undefined' && typeof window.ChallengeUI.trySpendEnergy === 'function')
-              ? window.ChallengeUI.trySpendEnergy(20) : false;
+              ? window.ChallengeUI.trySpendEnergy(perk.dash || 20) : false;
             if (ok) {
               // 方向：有方向鍵用方向鍵，否則用最近移動方向，預設向上
               let dx = 0, dy = -1;
@@ -821,6 +826,7 @@ function safePlayShura(ctx) {
               } catch(_){}
               try {
                 if (typeof window !== 'undefined' && window.ChallengeUI && typeof window.ChallengeUI.showSurvivalSettlement === 'function') {
+                  window.ChallengeExtra.finish('failure', boss);
                   window.ChallengeUI.showSurvivalSettlement('failure');
                 }
               } catch(_){}
@@ -853,16 +859,17 @@ function safePlayShura(ctx) {
             }
           }
         } catch(_) {}
+        if (waiting) paused = true;
         
-        // 無論是否暫停，都要渲染（避免黑屏）
-        render();
-        
+        // 畫面在這一格的最後畫（暫停也會畫）。以前前後各畫一次，白花一倍力氣
         if (!paused) {
+          // 電腦或手機跑不到 60 格時補足距離，不然子彈照跑、人卻變慢。60 格以上維持原本手感
+          const slow = Math.min(3, Math.max(1, dt / 16.7));
           // 點擊移動（時間校正可依需要加入）
           if (clickTarget) {
             const dx = clickTarget.x - player.x, dy = clickTarget.y - player.y;
             const len = Math.hypot(dx, dy) || 1;
-            const s = player.speed * 0.8;
+            const s = Math.min(len, player.speed * 0.8 * slow);
             player.x += (dx / len) * s;
             player.y += (dy / len) * s;
             // 根據點擊移動方向更新面向（參考生存模式）
@@ -879,7 +886,7 @@ function safePlayShura(ctx) {
             if (mx !== 0 || my !== 0) {
               const len = Math.hypot(mx, my) || 1;
               // Shift 集中模式：降速移動（約 45% 速度）
-              const s = keys.shift ? (player.speed * 0.45) : player.speed;
+              const s = keys.shift ? (player.speed * 0.45 * slow) : player.speed * slow;
               player.x += (mx / len) * s;
               player.y += (my / len) * s;
               // 記錄最近移動方向供衝刺使用
@@ -933,19 +940,20 @@ function safePlayShura(ctx) {
                 shootAcc -= shootRateMs;
                 const BS = window.ChallengeBulletSystem;
                 const life = 1600;
+                const dmg = BS._defaultDamage * (perk.dmg || 1) * (keys.shift ? (perk.focus || 1) : 1);
                 if (keys.shift) {
                   const speedFocus = 12.6;
                   const sizeFocus = 7;
                   const colorFocus = '#66ccff';
-                  BS.addFriendlyBullet(player.x, player.y - (actorSize/2), 0, -speedFocus, life, sizeFocus, colorFocus);
+                  BS.addFriendlyBullet(player.x, player.y - (actorSize/2), 0, -speedFocus, life, sizeFocus, colorFocus, dmg);
                 } else {
                   const speed = 10.8;
                   const sizeFriendly = 7;
                   const colorFriendly = '#99ff99';
                   const offset = Math.max(6, Math.floor(actorSize * 0.14));
                   // 基本兩發（直線）
-                  BS.addFriendlyBullet(player.x - offset, player.y - (actorSize/2), 0, -speed, life, sizeFriendly, colorFriendly);
-                  BS.addFriendlyBullet(player.x + offset, player.y - (actorSize/2), 0, -speed, life, sizeFriendly, colorFriendly);
+                  BS.addFriendlyBullet(player.x - offset, player.y - (actorSize/2), 0, -speed, life, sizeFriendly, colorFriendly, dmg);
+                  BS.addFriendlyBullet(player.x + offset, player.y - (actorSize/2), 0, -speed, life, sizeFriendly, colorFriendly, dmg);
                   // 依等級擴散：LV2~LV5 每級左右各加一條斜線（最大 4 級擴散）
                   try {
                     const lv = (window.ChallengeUI && typeof window.ChallengeUI.getLevel === 'function') ? window.ChallengeUI.getLevel() : 1;
@@ -955,16 +963,16 @@ function safePlayShura(ctx) {
                       const rad = deg * Math.PI / 180;
                       const vx = Math.sin(rad) * speed;
                       const vy = -Math.cos(rad) * speed;
-                      BS.addFriendlyBullet(player.x - offset*1.05, player.y - (actorSize/2), -vx, vy, life, sizeFriendly, colorFriendly);
-                      BS.addFriendlyBullet(player.x + offset*1.05, player.y - (actorSize/2), vx, vy, life, sizeFriendly, colorFriendly);
+                      BS.addFriendlyBullet(player.x - offset*1.05, player.y - (actorSize/2), -vx, vy, life, sizeFriendly, colorFriendly, dmg);
+                      BS.addFriendlyBullet(player.x + offset*1.05, player.y - (actorSize/2), vx, vy, life, sizeFriendly, colorFriendly, dmg);
                     }
                     // LV4+：中心補兩顆輕度追蹤彈（往 BOSS 漸轉追蹤）
                     if (lv >= 4) {
                       const speedH = 9.8;
                       const sizeH = 6;
                       const colorH = '#aaffdd';
-                      const b1 = BS.addFriendlyBullet(player.x, player.y - (actorSize/2), 0, -speedH, life, sizeH, colorH);
-                      const b2 = BS.addFriendlyBullet(player.x, player.y - (actorSize/2), 0, -speedH, life, sizeH, colorH);
+                      const b1 = BS.addFriendlyBullet(player.x, player.y - (actorSize/2), 0, -speedH, life, sizeH, colorH, dmg);
+                      const b2 = BS.addFriendlyBullet(player.x, player.y - (actorSize/2), 0, -speedH, life, sizeH, colorH, dmg);
                       if (b1) b1.homing = true;
                       if (b2) b2.homing = true;
                     }
@@ -1002,9 +1010,11 @@ function safePlayShura(ctx) {
                   }
                 } catch(_){}
                 _victoryHandled = true;
+                window.ChallengeExtra.finish('victory', boss); // 要在給成就之前，才知道是不是第一次過關
                 // 檢查是否為銀河系關卡（challenge-1），如果是則解鎖成就
                 try {
-                  if (typeof Achievements !== 'undefined' && typeof Achievements.unlockChallengeClears === 'function') {
+                  if (window.ChallengeExtra.practice()) { /* 練習不給成就 */ }
+                  else if (typeof Achievements !== 'undefined' && typeof Achievements.unlockChallengeClears === 'function') {
                     Achievements.unlockChallengeClears(_selectedMapId);
                   } else if (typeof Achievements !== 'undefined' && Achievements.unlock) {
                     if (_selectedMapId === 'challenge-1') Achievements.unlock('CHALLENGE_GALAXY_CLEAR');
@@ -1122,7 +1132,11 @@ function safePlayShura(ctx) {
         }
       } catch(_){}
 
-      // 初始化挑戰彈幕系統與 BOSS（獨立於生存模式）
+      // 初始化挑戰彈幕系統與 BOSS（獨立於生存模式）。選好難度才呼叫
+      const beginRun = (pick) => {
+      const EX = window.ChallengeExtra;
+      EX.run = { map: selectedMapId, diff: EX.DIFFS[pick.diff] ? pick.diff : 'normal', start: Math.max(0, Math.min(9, Math.floor(pick.start) || 0)) };
+      EX.done = false;
       try {
         if (typeof window.ChallengeBulletSystem !== 'undefined') {
           // 根據地圖設置不同的子彈傷害值
@@ -1134,7 +1148,7 @@ function safePlayShura(ctx) {
           } else if (selectedMapId === 'challenge-4') {
             bulletDamage = 35; // 黑洞地圖
           }
-          window.ChallengeBulletSystem.init({ canvas, defaultDamage: bulletDamage });
+          window.ChallengeBulletSystem.init({ canvas, defaultDamage: bulletDamage, speedMul: EX.diff().bullet });
         }
         const boss1Img = ctx.resources.getImage('challenge_boss_gif');
         const baseW = boss1Img && boss1Img.naturalWidth ? boss1Img.naturalWidth : 223;
@@ -1188,14 +1202,36 @@ function safePlayShura(ctx) {
           boss.beamX = boss.x;
           // 測試用：公開挑戰模式 BOSS 參考以便於 Console 切換階段驗證彈幕
           try { window.CHALLENGE_BOSS = boss; } catch(_){}
+          window.ChallengeUI.applyDifficulty();
+          EX.startAim();
+          // 練習：血量、階段、等級直接給到該有的（正常打到這裡，每階段的經驗球剛好升一級）
+          if (EX.run.start) {
+            const n = EX.run.start;
+            boss.phase = n; boss._lastOrbSpawnPhase = n; boss.health = boss.maxHealth * (100 - n * 10) / 100;
+            window.ChallengeUI._state.level = Math.min(5, n + 1);
+            window.CHALLENGE_PLAYER.level = window.ChallengeUI._state.level;
+          }
           // 立即建立第一階段的發射器
           try { boss.onPhaseChanged(); } catch(_){}
         }
       } catch(_){}
+      try {
+        window.ChallengeUI._startTs = performance.now();
+        window.ChallengeUI._timerPauseStart = document.hidden ? performance.now() : 0;
+        window.ChallengeUI._timerPaused = !!document.hidden;
+        EX.initHud();
+      } catch(_){}
+      clickTarget = null;
+      waiting = false;
+      };
+      window.ChallengeExtra.mapCfg = (params && params.selectedMap) || {};
+      if (params && params.challengeDifficulty) beginRun({ diff: params.challengeDifficulty, start: params.challengeStart });
+      else window.ChallengeExtra.pick(Object.assign({ id: selectedMapId }, params && params.selectedMap), beginRun);
     },
     // 退出模式：主要依靠 ctx.dispose 清理事件與計時器；可選擇 UI 還原
     exit(ctx){
       try { if (window.clearPhoneModeHooks) window.clearPhoneModeHooks('challenge'); } catch (_) {}
+      try { window.ChallengeExtra.closePick(); window.ChallengeExtra.clearResult(); } catch (_) {}
       try { if (ctx && typeof ctx.dispose === 'function') ctx.dispose(); } catch(_){ }
       // 清理 GIF 覆蓋元素（避免殘留）
       try { if (typeof window.ChallengeGifOverlay !== 'undefined') window.ChallengeGifOverlay.clearAll(); } catch(_){}

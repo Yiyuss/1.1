@@ -1311,9 +1311,15 @@ const CONFIG = {
     // - canUseUltimate   ：是否允許使用 Q 鍵大絕（預設 true）
     // - disabledWeapons  ：此角色在生存模式升級時不可見/不可選的武器 type 陣列（通用禁用）
     // - exclusiveWeapons ：此角色的專屬技能，只有該角色可以看到和選擇
+    // - survivalPerk     ：生存與組隊的小屬性，只加不減。speed 移動、pickup 撿取範圍、exp 經驗、regen 自然回血（都是比例，0.1＝+10%）、def 每次少受幾點傷害
+    // - defensePerk      ：防禦模式的小特長。text 是給玩家看的字，其他是數值（怎麼用見 docs/ai/DEFENSE.md）
+    // - challengePerk    ：挑戰模式的小特長，只在進場後左上角顯示，選角頁不放（見 docs/ai/CHALLENGE.md）
     CHARACTERS: [
         {
             id: 'margaret',
+            survivalPerk: { exp: 0.10 },
+            defensePerk: { text: '瑪格麗特塔的減速多維持四成', tower: { SLOW: { slowTime: 1.4 } } },
+            challengePerk: { text: '按住集中射擊時，子彈傷害 +20%', focus: 1.2 },
             name: '瑪格麗特·諾爾絲',
             hpMultiplier: 1.0,
             hpBonus: 0,
@@ -1331,6 +1337,9 @@ const CONFIG = {
         },
         {
             id: 'dada',
+            survivalPerk: { def: 2 },
+            defensePerk: { text: '主堡血量 +20', baseHp: 20 },
+            challengePerk: { text: '血量 +60', hp: 60 },
             name: '灰妲DaDa',
             // 第二位角色：初始血量比第一位角色多 100，其餘基礎數值相同
             hpMultiplier: 1.0,
@@ -1359,6 +1368,9 @@ const CONFIG = {
         },
         {
             id: 'lilylinglan',
+            survivalPerk: { speed: 0.10 },
+            defensePerk: { text: '森森鈴蘭塔的傷害 +15%', tower: { MAGIC: { dmg: 1.15 } } },
+            challengePerk: { text: '移動快一成', speed: 1.1 },
             name: '森森鈴蘭',
             // 第三位角色：初始血量比第一位角色多 2000，其餘基礎數值相同
             hpMultiplier: 1.0,
@@ -1386,6 +1398,9 @@ const CONFIG = {
         },
         {
             id: 'rokurost',
+            survivalPerk: { regen: 1 },
+            defensePerk: { text: '洛可洛斯特塔的射速 +10%', tower: { ARROW: { rate: 1.1 } } },
+            challengePerk: { text: '自己慢慢回血的速度快一倍', regen: 2 },
             name: '洛可洛斯特',
             // 第四位角色：初始爆擊率比第一位角色多10%，其他基礎數值與第一位角色完全相同
             hpMultiplier: 1.0,
@@ -1412,6 +1427,9 @@ const CONFIG = {
         },
         {
             id: 'rabi',
+            survivalPerk: { speed: 0.06 },
+            defensePerk: { text: '守城大招集氣快四成', charge: 1.4 },
+            challengePerk: { text: '能量回得快五成', en: 1.5 },
             name: '艾比Rabi',
             // 第五位角色：初始血量比瑪格麗特多50，其他基礎數值與瑪格麗特完全相同
             hpMultiplier: 1.0,
@@ -1437,6 +1455,9 @@ const CONFIG = {
         },
         {
             id: 'pineapple',
+            survivalPerk: { speed: 0.08 },
+            defensePerk: { text: '蓋塔和升級的時間少四成；主堡 10% 機率不扣血', build: 0.6 },
+            challengePerk: { text: '衝刺只要 14 點能量；10% 機率不扣血', dash: 14 },
             name: '鳳梨不咬舌',
             // 第六位角色：初始迴避率 10%，其他基礎數值與瑪格麗特完全相同
             hpMultiplier: 1.0,
@@ -1463,6 +1484,9 @@ const CONFIG = {
         },
         {
             id: 'elondier',
+            survivalPerk: { regen: 1 },
+            defensePerk: { text: '站在塔旁邊，附近的塔傷害 +12%；主堡 10% 機率不扣血', star: 0.12, starRange: 260 },
+            challengePerk: { text: '擦彈拿到的能量多一倍；10% 機率不扣血', graze: 2 },
             name: '厄倫蒂兒',
             hpMultiplier: 1.0,
             hpBonus: 0,
@@ -1482,6 +1506,9 @@ const CONFIG = {
         },
         {
             id: 'baibaihong',
+            survivalPerk: { pickup: 0.15 },
+            defensePerk: { text: '塔的升級費用少一成', upgradeCost: 0.9 },
+            challengePerk: { text: '子彈傷害 +10%', dmg: 1.1 },
             name: '白白虹',
             hpMultiplier: 1.0,
             hpBonus: -50,
@@ -1503,6 +1530,9 @@ const CONFIG = {
         },
         {
             id: 'cygnus',
+            survivalPerk: { pickup: 0.25 },
+            defensePerk: { text: '每打倒 50 隻怪，主堡回 1 滴血；主堡 10% 機率不扣血', eat: 50 },
+            challengePerk: { text: '撿經驗球的範圍大一倍；10% 機率不扣血', pickup: 2 },
             name: '熙歌Cygnus',
             hpMultiplier: 1.0,
             hpBonus: 0,
@@ -1558,51 +1588,6 @@ const CONFIG = {
         }
     ],
 
-    // 引繼碼畫面兩組表單。文案、id、版面凍結。主體是上下兩塊；冒險是同一塊裡再分生成與輸入。不改 SaveCode。
-    BACKUP_SECTIONS: [
-        {
-            layout: 'split-out',
-            contentStyle: 'margin-bottom:12px;',
-            title: '主體遊戲引繼碼（生存 / 天賦 / 成就）',
-            desc: '說明：基於目前主體遊戲存檔（金幣、天賦、成就、解鎖角色）生成安全碼，不包含冒險模式世界。',
-            genId: 'backup-generate',
-            genLabel: '生成引繼碼',
-            outLabel: '主體遊戲引繼碼',
-            outId: 'backup-code-output',
-            outPlaceholder: '點擊生成後顯示',
-            copyId: 'backup-copy'
-        },
-        {
-            layout: 'split-in',
-            contentStyle: 'margin-top:16px;',
-            title: '主體遊戲引繼碼輸入',
-            desc: '說明：貼上於其他裝置生成的「主體遊戲引繼碼」以還原主體存檔（不影響冒險模式）。',
-            inLabel: '主體遊戲引繼碼',
-            inId: 'backup-code-input',
-            inPlaceholder: '請貼上引繼碼',
-            applyId: 'backup-apply',
-            applyLabel: '套用引繼碼'
-        },
-        {
-            layout: 'nested',
-            contentStyle: 'margin-top:16px;',
-            title: '冒險模式引繼碼（異世界存檔）',
-            desc: '說明：此區塊只會備份 / 還原冒險模式中的「異世界」存檔，不會影響主體遊戲金幣、天賦或成就。',
-            genId: 'adventure-backup-generate',
-            genLabel: '生成冒險模式引繼碼',
-            outLabel: '冒險模式引繼碼',
-            outId: 'adventure-backup-code-output',
-            outPlaceholder: '先在冒險模式遊玩並自動存檔後，再點此生成',
-            copyId: 'adventure-backup-copy',
-            inTitle: '冒險模式引繼碼輸入',
-            inDesc: '貼上在其他裝置生成的「冒險模式引繼碼」，只會覆蓋異世界的世界存檔。',
-            inLabel: '冒險模式引繼碼',
-            inId: 'adventure-backup-code-input',
-            inPlaceholder: '請貼上冒險模式引繼碼',
-            applyId: 'adventure-backup-apply',
-            applyLabel: '套用冒險模式引繼碼'
-        }
-    ],
     // 角色／天賦解鎖確認殼。標題／預設說明／確認取消凍結。解鎖邏輯不合一。
     CONFIRM_DIALOGS: [
         { prefix: 'character', hostId: 'character-confirm-host', title: '解鎖角色', desc: '使用0金幣解鎖該角色？' },
@@ -1611,28 +1596,31 @@ const CONFIG = {
 
     // 新增：地圖列表（背景鍵）
     MAPS: [
-        { id: 'city', name: 'LV1.廁所', backgroundKey: 'background', selectCardSrc: 'assets/images/background.jpg', selectCardAlt: '廁所LV.1', selectDesc: '光滑平面的廁所，可使用馬桶障礙物躲避敵人。' },
-        { id: 'forest', name: 'LV2.草原', backgroundKey: 'background1-2', selectCardSrc: 'assets/images/background1-2.png', selectCardAlt: '草原LV.2', selectDesc: '綠意盎然的草原，卻出現了許多馬桶。' },
-        { id: 'desert', name: 'LV3.宇宙', backgroundKey: 'background1-3', selectCardSrc: 'assets/images/background1-3.png', selectCardAlt: '宇宙LV.3', selectDesc: '無盡的宇宙星空中，漂浮著許多馬桶。' },
+        { id: 'city', name: 'LV1.廁所', backgroundKey: 'background', selectCardSrc: 'assets/images/map_city.jpg', selectCardAlt: '廁所LV.1', selectDesc: '光滑平面的廁所，可使用馬桶障礙物躲避敵人。' },
+        { id: 'forest', name: 'LV2.草原', backgroundKey: 'background1-2', selectCardSrc: 'assets/images/map_forest.jpg', selectCardAlt: '草原LV.2', selectDesc: '綠意盎然的草原，卻出現了許多馬桶。' },
+        { id: 'desert', name: 'LV3.宇宙', backgroundKey: 'background1-3', selectCardSrc: 'assets/images/map_desert.jpg', selectCardAlt: '宇宙LV.3', selectDesc: '無盡的宇宙星空中，漂浮著許多馬桶。' },
         { id: 'garden', name: 'LV4.花園', backgroundKey: 'background8', selectCardSrc: 'assets/images/background8.png', selectCardAlt: '花園LV.4', selectDesc: '美麗的花園中，花精靈們守護著這片淨土。' },
-        { id: 'intersection', name: 'LV5.路口', backgroundKey: 'background12', selectCardSrc: 'assets/images/background12.jpg', selectCardAlt: '路口LV.5', selectDesc: '繁忙的路口，人群正在聚集。' },
-        { id: 'branch', name: 'LV6.支部', backgroundKey: 'background13', selectCardSrc: 'assets/images/background13.jpg', selectCardAlt: '支部LV.6', selectDesc: '支部據點中，未知信號潛伏於此。' },
+        { id: 'intersection', name: 'LV5.路口', backgroundKey: 'background12', selectCardSrc: 'assets/images/map_intersection.jpg', selectCardAlt: '路口LV.5', selectDesc: '繁忙的路口，人群正在聚集。' },
+        { id: 'branch', name: 'LV6.支部', backgroundKey: 'background13', selectCardSrc: 'assets/images/map_branch.jpg', selectCardAlt: '支部LV.6', selectDesc: '支部據點中，未知信號潛伏於此。' },
         { id: 'challenge-1', name: 'LV1.銀河系', backgroundKey: 'background4', selectCardSrc: 'assets/images/background4.png', selectCardAlt: 'LV1.銀河系', selectDesc: '未知信號所具現化的能量體「森森鈴蘭」。' },
         { id: 'challenge-2', name: 'LV2.星雲', backgroundKey: 'background5', selectCardSrc: 'assets/images/background5.jpg', selectCardAlt: 'LV2.星雲', selectDesc: '星雲深處的神秘存在「洛可洛斯特」，在宇宙中探索著鬆餅。' },
         { id: 'challenge-3', name: 'LV3.星軌', backgroundKey: 'background6', selectCardSrc: 'assets/images/background6.jpg', selectCardAlt: 'LV3.星軌', selectDesc: '宇宙星軌守護者「灰妲」，操控著恆星的運行軌跡，非常愛工作。' },
         { id: 'challenge-4', name: 'LV4.黑洞', backgroundKey: 'background7', selectCardSrc: 'assets/images/background7.jpg', selectCardAlt: 'LV4.黑洞', selectDesc: '黑洞深處的終極存在「瑪格麗特·諾爾絲」，掌控著宇宙最神秘的力量。' },
-        { id: 'defense-1', name: 'LV1.魔法糖果煉金坊', backgroundKey: 'background1-2', selectCardSrc: 'assets/images/background1-2.png', selectCardAlt: '糖果煉金坊', selectDesc: '守護魔法糖果煉金坊，抵抗未知信號的入侵！' },
+        { id: 'stage-1', name: 'LV1.馬桶王國', backgroundKey: 'background4', selectCardSrc: 'assets/images/stage_world1.jpg', selectCardAlt: '馬桶王國', selectDesc: '用跑的、用跳的、踩怪、坐馬桶沖到別的地方！共 5 關，最後有魔王。九位角色各有不同招式。' },
+        { id: 'stage-2', name: 'LV2.泡湯王國', backgroundKey: 'background4', selectCardSrc: 'assets/images/stage_world2.jpg', selectCardAlt: '泡湯王國', selectDesc: '會游泳、會被蒸氣吹上天、還有滑水道！共 5 關，最後有會飛的魔王。打贏 LV1 的魔王就能進去。' },
+        { id: 'defense-1', name: 'LV1.魔法糖果煉金坊', backgroundKey: 'background1-2', selectCardSrc: 'assets/images/defense_map1.jpg', selectCardAlt: '糖果煉金坊', selectDesc: '守護魔法糖果煉金坊，抵抗未知信號的入侵！' },
+        { id: 'defense-2', name: 'LV2.薄荷雪鎮', backgroundKey: 'background1-2', selectCardSrc: 'assets/images/defense_map2.jpg', selectCardAlt: '薄荷雪鎮', selectDesc: '雪地裡的小鎮，三條路從左右兩邊過來。東邊那條特別短，要早點準備！' },
         { id: 'main-test', name: '測試用地圖', backgroundKey: 'background3', selectCardSrc: 'assets/images/background10.jpg', selectCardName: '冒險村莊', selectCardAlt: '冒險村莊', selectDesc: '在這裡，你將探索各個角落、與角色互動，並完成小任務來了解每位台V，任務劇情與獎勵皆非官方活動，僅作二次創作娛樂用途。' },
-        { id: 'adventure-isekai', name: '異世界', backgroundKey: 'background9', selectCardSrc: 'assets/images/background9.jpg', selectCardAlt: '異世界', selectDesc: '從主體遊戲前往另一個世界，請手動F2存檔，遊戲不會自動存檔。' },
+        { id: 'adventure-isekai', name: '異世界', backgroundKey: 'background9', selectCardSrc: 'assets/images/background9.jpg', selectCardAlt: '異世界', selectDesc: '從主體遊戲前往另一個世界，每3分鐘自動存檔，也可以按F2手動存檔。' },
         { id: '3d-demo-city', name: 'DEMO城市', backgroundKey: 'background11', selectCardSrc: 'assets/images/background11.jpg', selectCardAlt: 'DEMO城市', selectDesc: '3D城市探索模式，使用WASD或方向鍵移動，SHIFT跑步，空白鍵跳躍。' }
     ],
 
-    // 選圖格視覺順序（含尚未開放）。闖關第一格沿用 challenge-1 但顯示「(施工中)」。改順序＝改按鈕位置。
+    // 選圖格視覺順序（含尚未開放）。闖關一格是一個世界，裡面再選關卡。改順序＝改按鈕位置。
     MAP_SELECT_GRIDS: {
         'grid-survival': [{ id: 'city' }, { id: 'forest' }, { id: 'desert' }, { id: 'garden' }, { id: 'intersection' }, { id: 'branch' }],
         'grid-challenge': [{ id: 'challenge-1' }, { id: 'challenge-2' }, { id: 'challenge-3' }, { id: 'challenge-4' }, { id: 'challenge-5', disabled: true }, { id: 'challenge-6', disabled: true }],
-        'grid-stage': [{ id: 'challenge-1', cardName: '(施工中)' }, { id: 'stage-2', disabled: true }, { id: 'stage-3', disabled: true }, { id: 'stage-4', disabled: true }, { id: 'stage-5', disabled: true }, { id: 'stage-6', disabled: true }],
-        'grid-defense': [{ id: 'defense-1' }, { id: 'defense-2', disabled: true }, { id: 'defense-3', disabled: true }, { id: 'defense-4', disabled: true }, { id: 'defense-5', disabled: true }, { id: 'defense-6', disabled: true }],
+        'grid-stage': [{ id: 'stage-1' }, { id: 'stage-2' }, { id: 'stage-3', disabled: true }, { id: 'stage-4', disabled: true }, { id: 'stage-5', disabled: true }, { id: 'stage-6', disabled: true }],
+        'grid-defense': [{ id: 'defense-1' }, { id: 'defense-2' }, { id: 'defense-3', disabled: true }, { id: 'defense-4', disabled: true }, { id: 'defense-5', disabled: true }, { id: 'defense-6', disabled: true }],
         'grid-main': [{ id: 'main-test' }, { id: 'main-2', disabled: true }, { id: 'main-3', disabled: true }, { id: 'main-4', disabled: true }, { id: 'main-5', disabled: true }, { id: 'main-6', disabled: true }],
         'grid-adventure': [{ id: 'adventure-isekai' }, { id: 'adventure-2', disabled: true }, { id: 'adventure-3', disabled: true }, { id: 'adventure-4', disabled: true }, { id: 'adventure-5', disabled: true }, { id: 'adventure-6', disabled: true }],
         'grid-3d': [{ id: '3d-demo-city' }, { id: '3d-2', disabled: true }, { id: '3d-3', disabled: true }, { id: '3d-4', disabled: true }, { id: '3d-5', disabled: true }, { id: '3d-6', disabled: true }]
@@ -1694,7 +1682,6 @@ const CONFIG = {
         announce: {
             title: '遊戲公告',
             items: [
-                { badge: '福利', html: '每回報一條有效BUG，可領取1~10萬金幣序號，<a href="https://discord.gg/rdKVtjh5kG" target="blank" rel="noopener">點我回報</a>' },
                 { badge: '徵稿', html: '歡迎有興趣的繪師一起參與二創，本作不涉及任何營利。' },
                 { badge: '版本', html: '將在V1.2版加入更多的角色、技能、天賦、地圖，以及嘗試角色像素動態化。' },
                 { badge: '託管', html: '使用 GitHub 免費空間，常常會非常卡，下午通常會好一點。' },
@@ -1716,7 +1703,7 @@ const CONFIG = {
 
     // 挑戰／闖關／防禦 HUD。prefix 凍結。只有挑戰有 legend。
     MODE_HUD_SLOTS: [
-        { prefix: 'challenge', legend: 'Z=攻擊\u00a0\u00a0X=衝刺' },
+        { prefix: 'challenge', legend: 'Z=攻擊\u00a0\u00a0X=衝刺\u00a0\u00a0Shift=集中' },
         { prefix: 'stage' },
         { prefix: 'defense' }
     ],
