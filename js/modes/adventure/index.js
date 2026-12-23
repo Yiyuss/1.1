@@ -50,7 +50,7 @@
         bar.style.fontSize = '14px';
 
         const title = document.createElement('div');
-        title.textContent = '冒險模式：異世界（請使用 F2 手動存檔）';
+        title.textContent = document.documentElement.classList.contains('phone-play') ? '冒險模式：異世界（會自動存檔）' : '冒險模式：異世界（每 3 分鐘自動存檔，F2 可手動存檔）';
         title.style.flex = '1 1 auto';
         bar.appendChild(title);
 
@@ -150,6 +150,13 @@
             });
           } catch (_) {}
 
+          // 切到別的分頁先停，回來接著放（音樂是這支自己的，不歸 AudioManager 管）
+          const bgmVisible = function(){
+            const a = AdventureMode._bgmAudio; if (!a) return;
+            try { if (document.hidden) a.pause(); else a.play().catch(() => {}); } catch(_) {}
+          };
+          if (ctx && ctx.events) { ctx.events.on(document, 'visibilitychange', bgmVisible); ctx.events.on(window, 'pageshow', bgmVisible); }
+
           // slider 調整時，直接修改主頁面的 BGM 音量並保存
           volSlider.addEventListener('input', function(e){
             const v = Math.max(0, Math.min(1, parseFloat(e.target.value) / 100));
@@ -178,6 +185,11 @@
     },
 
     exit(ctx){
+      // 離開前自動存一次。iframe 拿掉之後就來不及了
+      try {
+        const f = document.getElementById('adventure-mode-iframe');
+        if (f && f.contentWindow && typeof f.contentWindow.adventureAutoSave === 'function') f.contentWindow.adventureAutoSave();
+      } catch(_){}
       // 關閉冒險模式覆蓋層，回到主選單/選角流程
       try {
         if (this._wrapper) {

@@ -6,12 +6,6 @@
      2. 因此，底下樣式應以「優化手機體驗」為主，不能是「只有手機才能正常顯示」的樣式
   */
 
-  #backup-screen #backup-back {
-    position: absolute; /* 保持既有定位方式 */
-    top: 12px;
-    right: 12px;
-    bottom: auto; /* 取消底部定位 */
-  }
   /* 選地圖：返回鍵置於右上角（僅手機） */
   #map-select-screen .return-btn {
     position: absolute;

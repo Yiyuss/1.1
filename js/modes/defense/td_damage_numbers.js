@@ -35,7 +35,7 @@
       layer.style.width = '100%';
       layer.style.height = '100%';
       layer.style.pointerEvents = 'none';
-      layer.style.zIndex = '6'; // 高於畫布、低於主 UI
+      layer.style.zIndex = '2'; // 高於畫布和塔的動畫(1)，低於防禦介面(3)，不然數字會蓋在面板上
       viewport.appendChild(layer);
       this._layer = layer;
       return layer;

@@ -62,9 +62,9 @@
           // 新增的家具
           { key: 'f_big_sofa', src: 'js/modes/main/Bigsofa-286x301.png' },
           { key: 'f_toilet', src: 'js/modes/main/toilet-60x60.png' }
-        ],
+        ].concat(window.VillagePeople ? window.VillagePeople.images() : []), // 新村民的小圖（village_people.js）
         audio: [
-          { name: 'main', src: 'assets/audio/main.mp3' }
+          { name: 'main', src: 'assets/audio/main.mp3', loop: true } // loop：交給 AudioManager 管，切走才會停、回來才會接
         ],
         json: []
       };
@@ -144,20 +144,19 @@
           mainUIEl.style.right = '20px';
           mainUIEl.style.color = '#fff';
           mainUIEl.style.background = 'rgba(0, 0, 0, 0.75)';
-          mainUIEl.style.padding = '20px';
+          mainUIEl.style.padding = '14px 16px';
           mainUIEl.style.borderRadius = '12px';
           mainUIEl.style.pointerEvents = 'none';
           mainUIEl.style.fontFamily = '"Microsoft JhengHei", sans-serif';
           mainUIEl.style.border = '2px solid #aaa';
-          mainUIEl.style.fontSize = '18px';
+          mainUIEl.style.fontSize = '16px';
           mainUIEl.style.zIndex = '10000'; // 確保在最前面，高於所有遊戲物件（遊戲物件最大 z-index 約 100 + 列表長度）
           mainUIEl.style.boxShadow = '0 4px 10px rgba(0,0,0,0.5)';
           mainUIEl.style.width = '250px';
           mainUIEl.innerHTML = `
             <div style="font-size: 22px; margin-bottom: 10px; border-bottom:1px solid #777; padding-bottom:5px;">冒險村莊</div>
-            <div>移動: <span style="color: #ffd700; font-weight: bold;">WASD</span> 或 <span style="color: #ffd700; font-weight: bold;">滑鼠左鍵</span></div>
-            <div style="font-size: 14px; color: #ccc; margin-top: 5px;">點擊地面移動 / 走到門口進入</div>
-            <div style="margin-top: 10px;">位置: <span id="main-location" style="color:#4f4">中央廣場</span></div>
+            <div class="v-keys" style="font-size: 14px; color: #ccc;">WASD 或點地面走路　E 互動</div>
+            <div style="margin-top: 6px;">位置: <span id="main-location" style="color:#4f4">中央廣場</span></div>
           `;
           viewport.appendChild(mainUIEl);
         } catch(_) {}
@@ -329,6 +328,7 @@
       }
 
       // 對話系統
+      let village = null;
       let dialogueEl = null;
       let dialogueState = 0;
       let youtubeWindowEl = null;
@@ -371,7 +371,6 @@
             messages: [
               '歡迎光臨，冒險者，這裡是冒險村莊。',
               '我是接待人員伊鬱，若有任何問題都能向我詢問。',
-              '若向我回報BUG，還可以獲取對應程度的序號獎勵！',
               '作為見面禮，免費給您一份序號。'
             ],
             finalButtons: [
@@ -614,7 +613,7 @@
       const YT_CODE_UNLOCK_KEY_PREFIX = 'main_youtube_code_unlocked_';
 
       function isYouTubeNpcType(npcType) {
-        return npcType === 'lilylinglan' || npcType === 'margaret' || npcType === 'dada' || npcType === 'loco' || npcType === 'abby' || npcType === 'pineapple' || npcType === 'earendel' || npcType === 'baibaihong' || npcType === 'cygnus';
+        return npcType === 'lilylinglan' || npcType === 'margaret' || npcType === 'dada' || npcType === 'loco' || npcType === 'abby' || npcType === 'pineapple' || npcType === 'earendel' || npcType === 'baibaihong' || npcType === 'cygnus' || !!(window.VillagePeople && window.VillagePeople.isYT(npcType));
       }
 
       function getYouTubeUnlockKey(npcType) {
@@ -640,7 +639,7 @@
           case 'earendel': return 'main-dialogue-code-earendel';
           case 'baibaihong': return 'main-dialogue-code-baibaihong';
           case 'cygnus': return 'main-dialogue-code-cygnus';
-          default: return null;
+          default: return window.VillagePeople && window.VillagePeople.has(npcType) ? 'main-dialogue-code-' + npcType : null;
         }
       }
 
@@ -756,6 +755,7 @@
         viewport.appendChild(dialogueEl);
         
         dialogueEl.style.display = 'flex';
+        if (village) village.onTalk(npc); // 認識以後直接出選項
         
         // 使用事件委托處理按鈕點擊
         dialogueEl.addEventListener('click', function(e) {
@@ -765,13 +765,14 @@
           }
           
           const id = e.target.id;
+          if (village && village.onButton(id)) return;
           if (id === 'main-dialogue-continue') {
             playButtonSound();
             nextDialogue();
           } else if (id === 'main-dialogue-exit') {
             playButtonSound();
             closeDialogue();
-          } else if (id === 'main-dialogue-youtube' || id === 'main-dialogue-youtube-margaret' || id === 'main-dialogue-youtube-dada' || id === 'main-dialogue-youtube-loco' || id === 'main-dialogue-youtube-abby' || id === 'main-dialogue-youtube-pineapple' || id === 'main-dialogue-youtube-earendel' || id === 'main-dialogue-youtube-baibaihong' || id === 'main-dialogue-youtube-cygnus') {
+          } else if (id === 'main-dialogue-youtube' || id === 'main-dialogue-youtube-margaret' || id === 'main-dialogue-youtube-dada' || id === 'main-dialogue-youtube-loco' || id === 'main-dialogue-youtube-abby' || id === 'main-dialogue-youtube-pineapple' || id === 'main-dialogue-youtube-earendel' || id === 'main-dialogue-youtube-baibaihong' || id === 'main-dialogue-youtube-cygnus' || id.startsWith('main-dialogue-youtube-')) {
             playButtonSound();
             // 點選進入頻道時，順便解鎖一次性的「領取序號」
             try {
@@ -782,7 +783,7 @@
               }
             } catch(_) {}
             showYouTubeWindow(currentDialogueNPC);
-          } else if (id === 'main-dialogue-code' || id === 'main-dialogue-code-yiyu' || id === 'main-dialogue-code-margaret' || id === 'main-dialogue-code-dada' || id === 'main-dialogue-code-loco' || id === 'main-dialogue-code-abby' || id === 'main-dialogue-code-pineapple' || id === 'main-dialogue-code-earendel' || id === 'main-dialogue-code-baibaihong' || id === 'main-dialogue-code-cygnus') {
+          } else if (id === 'main-dialogue-code' || id === 'main-dialogue-code-yiyu' || id === 'main-dialogue-code-margaret' || id === 'main-dialogue-code-dada' || id === 'main-dialogue-code-loco' || id === 'main-dialogue-code-abby' || id === 'main-dialogue-code-pineapple' || id === 'main-dialogue-code-earendel' || id === 'main-dialogue-code-baibaihong' || id === 'main-dialogue-code-cygnus' || id.startsWith('main-dialogue-code-')) {
             // 防止重複點擊：如果序號窗口已經打開，直接返回
             if (isCodeWindowOpen) {
               return; // 已經有窗口打開，不重複創建
@@ -854,6 +855,7 @@
           if (config.dialogue.onFinalState && typeof config.dialogue.onFinalState === 'function') {
             config.dialogue.onFinalState();
           }
+          if (village) village.onFinal();
         }
       }
       
@@ -1137,6 +1139,7 @@
         
         player.inDialogue = false;
         dialogueState = 0;
+        if (village) village.onClose();
         canvas.style.cursor = '';
         
         // 關閉對話框後，清除移動目標，避免立即再次觸發
@@ -1189,7 +1192,7 @@
               if (key === 'Escape' || key === 'Esc') {
                 const gameScreen = document.getElementById('game-screen');
                 if (gameScreen && !gameScreen.classList.contains('hidden')) {
-                  toggleMainMenu();
+                  if (!(village && village.esc())) toggleMainMenu(); // 先關告示和手帳，再輪到選單
                   e.preventDefault();
                   try { e.stopPropagation(); } catch(_) {}
                   try { e.stopImmediatePropagation(); } catch(_) {}
@@ -1301,10 +1304,13 @@
           if (targetMap === 'outdoor') {
             this.generateOutdoor();
             updateLocationText('中央廣場');
+          } else if (village && village.isArea(targetMap)) {
+            village.areaGrid(this, targetMap); // 傳送點通往的地圖（village_maps.js）
           } else {
             this.generateIndoor(targetMap);
             updateLocationText((targetMap === 'indoor_home') ? '主屋大廳' : '小屋內部');
           }
+          if (village) village.onLoad(targetMap);
         },
 
         generateOutdoor() {
@@ -2011,6 +2017,7 @@
           const cam = getCameraOffset();
           const worldX = x + cam.x;
           const worldY = y + cam.y;
+          if (village && village.frozen()) { village.clickAt(-1, -1); return; }
           
           // 檢查是否點擊了NPC（支持戶外和室內NPC）
           // 檢查所有NPC，找到被點擊的那個
@@ -2066,6 +2073,7 @@
             return;
           }
           
+          if (village && village.clickAt(worldX, worldY)) { try { e.preventDefault(); e.stopPropagation(); } catch(_) {} return; }
           // 普通點擊移動（不清除npcTarget，讓持續檢查邏輯可以工作）
           player.targetX = worldX - PLAYER_W / 2;
           player.targetY = worldY - PLAYER_H / 2;
@@ -2206,7 +2214,7 @@
       // 鏡頭系統
       function getCameraOffset() {
         let camX, camY;
-        if (MapSystem.current === 'outdoor' || MapSystem.current === 'indoor_home') {
+        if (MapSystem.current === 'outdoor' || MapSystem.current === 'indoor_home' || (village && village.isArea(MapSystem.current))) {
           camX = player.x - 1280/2 + PLAYER_W/2;
           camY = player.y - 720/2 + PLAYER_H/2;
           let limitW = (MapSystem.current === 'outdoor') ? MAP_W : MapSystem.width * TILE;
@@ -2214,7 +2222,7 @@
           camX = Math.max(0, Math.min(camX, limitW - 1280));
           camY = Math.max(0, Math.min(camY, limitH - 720));
         } else {
-          camX = - (1280 - MapSystem.width*TILE) / 2;
+          camX = - (1280 - MapSystem.width*TILE) / 2 + (village ? 135 : 0); // 往左靠，右上角的面板才不會蓋到房間
           camY = - (720 - MapSystem.height*TILE) / 2;
         }
         return {x: camX, y: camY};
@@ -2229,6 +2237,7 @@
       let lastFrameTime = 0;
       const SPRITE_FRAME_INTERVAL = 100; // 每100毫秒切換一幀
       function update() {
+        if (village) { village.tick(); if (village.frozen()) return; }
         // 更新雪碧圖動畫幀（支持戶外和室內NPC）
         // 更新所有NPC的動畫幀，但只更新當前懸停的NPC的游標顯示
         const allNPCs = MapSystem.entities.filter(e => e.type === 'npc' || e.type === 'npc_indoor');
@@ -2376,6 +2385,7 @@
           // 優先檢查門 (互動)
           if (obj.door && rectIntersect(pRect, obj.door)) {
             player.lastDoor = obj.door;
+            obj.door.from = MapSystem.current; // 出門要回到進來的那張地圖
             MapSystem.load(obj.door.target);
             
             // 進入室內時，玩家位置更接近門（縮短距離）
@@ -2436,7 +2446,7 @@
           
           if (tile === T_EXIT && player.canExit) {
             if (player.lastDoor) {
-              MapSystem.load('outdoor');
+              MapSystem.load(player.lastDoor.from || 'outdoor');
               player.x = player.lastDoor.returnX;
               player.y = player.lastDoor.returnY;
             } else {
@@ -2532,15 +2542,18 @@
 
       // 繪製循環
       function draw() {
-        ctx2d.fillStyle = "#000"; 
-        ctx2d.fillRect(0,0,canvas.width, canvas.height);
+        const pen = village ? village.begin() : ctx2d; // 村莊有自己的畫布，解析度跟螢幕一樣
+        pen.fillStyle = "#000"; 
+        pen.fillRect(0,0,1280,720);
 
         const cam = getCameraOffset();
-        const camX = cam.x;
-        const camY = cam.y;
+        const camX = village ? village.snap(cam.x) : cam.x;
+        const camY = village ? village.snap(cam.y) : cam.y;
 
         // Layer 0: 背景
-        if (MapSystem.current === 'outdoor') {
+        if (village && MapSystem.current === 'outdoor') {
+          // 草地由 village.drawGround 一起畫
+        } else if (MapSystem.current === 'outdoor') {
           const bgImg = getImage('main_bg');
           if (bgImg && bgImg.complete && bgImg.naturalWidth !== 0) {
             for(let r=0; r<3; r++) {
@@ -2548,19 +2561,20 @@
                 let bgX = c * 1280 - camX;
                 let bgY = r * 720 - camY;
                 if (bgX + 1280 > 0 && bgX < 1280 && bgY + 720 > 0 && bgY < 720) {
-                  ctx2d.drawImage(bgImg, bgX, bgY, 1280, 720);
+                  pen.drawImage(bgImg, bgX, bgY, 1280, 720);
                 }
               }
             }
           } else {
-            ctx2d.fillStyle = '#2d5a27'; 
-            ctx2d.fillRect(0,0,1280, 720);
+            pen.fillStyle = '#2d5a27'; 
+            pen.fillRect(0,0,1280, 720);
           }
         } else {
-          ctx2d.fillStyle = '#111'; 
-          ctx2d.fillRect(0,0,1280, 720);
+          pen.fillStyle = '#111'; 
+          pen.fillRect(0,0,1280, 720);
         }
 
+        if (village) { if (MapSystem.current === 'outdoor' || village.isArea(MapSystem.current)) village.drawGround(pen, camX, camY); else village.drawRoom(pen, camX, camY); village.drawUnder(pen, camX, camY); }
         // Layer 1: 地形
         let startCol = Math.floor(camX / TILE);
         let startRow = Math.floor(camY / TILE);
@@ -2579,18 +2593,20 @@
                 ? MapSystem.materialData[y][x] 
                 : null;
 
-              if (t === T_PATH) {
-                ctx2d.fillStyle = '#eecfa1'; 
-                ctx2d.fillRect(px,py,TILE+1,TILE+1);
+              if (village) {
+                break; // 地面和室內由 village.js 整張畫
+              } else if (t === T_PATH) {
+                pen.fillStyle = '#eecfa1'; 
+                pen.fillRect(px,py,TILE+1,TILE+1);
               } else if (t === T_FLOOR) {
                 // 使用高品質建材紋路繪製
-                drawMaterialTile(ctx2d, materialId, px, py, TILE);
+                drawMaterialTile(pen, materialId, px, py, TILE);
               } else if (t === T_WALL) {
                 // 使用高品質建材紋路繪製
-                drawMaterialWall(ctx2d, materialId, px, py, TILE, x, y);
+                drawMaterialWall(pen, materialId, px, py, TILE, x, y);
               } else if (t === T_EXIT) {
-                ctx2d.fillStyle = '#5d3a1a'; 
-                ctx2d.fillRect(px,py,TILE+1,TILE+1);
+                pen.fillStyle = '#5d3a1a'; 
+                pen.fillRect(px,py,TILE+1,TILE+1);
               }
             }
           }
@@ -2598,13 +2614,13 @@
 
         // 目標點提示
         if (player.targetX !== null) {
-          ctx2d.strokeStyle = "rgba(255, 255, 255, 0.5)";
-          ctx2d.lineWidth = 2;
-          ctx2d.beginPath();
+          pen.strokeStyle = "rgba(255, 255, 255, 0.5)";
+          pen.lineWidth = 2;
+          pen.beginPath();
           let tx = player.targetX + PLAYER_W/2 - camX;
           let ty = player.targetY + PLAYER_H/2 - camY;
-          ctx2d.arc(tx, ty, 10, 0, Math.PI*2);
-          ctx2d.stroke();
+          pen.arc(tx, ty, 10, 0, Math.PI*2);
+          pen.stroke();
         }
 
         // Layer 2: 物件 (排序，完全按照 rpg_map.html 的邏輯：按 y + height 排序)
@@ -2772,17 +2788,17 @@
               const adjustedPx = sc && (sc.id === 'dada' || sc.spriteImageKey === 'player2' || sc.id === 'elondier' || sc.spriteImageKey === 'player7' || sc.id === 'baibaihong' || sc.spriteImageKey === 'player8' || sc.id === 'cygnus' || sc.spriteImageKey === 'player9') 
                 ? Math.round(px + (PLAYER_W - renderWidth) / 2)
                 : px;
-              ctx2d.drawImage(currentPlayerImg, adjustedPx, py, renderWidth, renderHeight);
+              pen.drawImage(currentPlayerImg, adjustedPx, py, renderWidth, renderHeight);
               }
             } else {
             // 後備方塊人
-            ctx2d.fillStyle = '#3498db'; 
-            ctx2d.fillRect(px, py, PLAYER_W, PLAYER_H);
-            ctx2d.fillStyle = '#f1c40f'; 
-            ctx2d.fillRect(px + 4, py + 4, PLAYER_W - 8, 20);
-          ctx2d.fillStyle = '#000';
-            ctx2d.fillRect(px + 10, py + 10, 4, 4);
-            ctx2d.fillRect(px + PLAYER_W - 14, py + 10, 4, 4);
+            pen.fillStyle = '#3498db'; 
+            pen.fillRect(px, py, PLAYER_W, PLAYER_H);
+            pen.fillStyle = '#f1c40f'; 
+            pen.fillRect(px + 4, py + 4, PLAYER_W - 8, 20);
+          pen.fillStyle = '#000';
+            pen.fillRect(px + 10, py + 10, 4, 4);
+            pen.fillRect(px + PLAYER_W - 14, py + 10, 4, 4);
           }
         }
 
@@ -2798,8 +2814,8 @@
         // z-index 基於排序順序：排序越後面的（y + height 越大），z-index 越高
         for (let i = 0; i < list.length; i++) {
           let obj = list[i];
-          let px = Math.round(obj.x - camX);
-          let py = Math.round(obj.y - camY);
+          let px = village ? village.at(obj.x, camX) : Math.round(obj.x - camX);
+          let py = village ? village.at(obj.y, camY) : Math.round(obj.y - camY);
           
           if (px+obj.width<0 || px>1280 || py+obj.height<0 || py>720) {
             // 不在視野內，隱藏對應的 DOM 元素
@@ -2824,6 +2840,8 @@
               if (typeof window.MainGifOverlay !== 'undefined' && obj.domId) {
                 window.MainGifOverlay.hide(obj.domId);
               }
+            } else if (obj.domId && window.MainGifOverlay) {
+              window.MainGifOverlay.hide(obj.domId);
             }
             continue;
           }
@@ -2833,7 +2851,9 @@
           // 使用 100 + i 確保有足夠的間隔，且不會與 UI（z-index 10）衝突
           const baseZIndex = 100 + i;
 
-          if (obj.type === 'player') {
+          if (obj.type === 'deco' || obj.type === 'pick' || obj.type === 'bug') {
+            if (village && window.MainGifOverlay) village.drawEntity(obj, px, py, baseZIndex);
+          } else if (obj.type === 'player') {
             // 玩家使用 MainGifOverlay 顯示（支援 GIF 動畫）
             drawPlayer();
             // 確保玩家的 z-index 正確（完全按照排序順序）
@@ -2894,22 +2914,47 @@
             }
           }
         }
+        if (village) village.drawOver(camX, camY);
       }
+
+      // 村莊佈置與小任務（village.js）。壞掉或沒載到時退回原本的村莊
+      try {
+        if (window.MainVillage) {
+          if (window.VillagePeople) window.VillagePeople.install(NPC_CONFIG, syncYouTubeCodeButtonState);
+          village = window.MainVillage.create({
+            player, MapSystem, Entity, NPC_CONFIG, ctx, showDialogue, closeDialogue, getImage,
+            setLocation: updateLocationText,
+            click: playButtonSound,
+            menuOpen: () => isMenuOpen,
+            dialogueAtEnd: () => { dialogueState = getNPCConfig(currentDialogueNPC).dialogue.messages.length + 1; },
+            playerHeight: () => { const id = (typeof Game !== 'undefined' && Game.selectedCharacter && Game.selectedCharacter.id) || ''; return ['dada', 'elondier', 'baibaihong', 'cygnus'].includes(id) ? 51 : PLAYER_H; }
+          });
+          if (mainUIEl) village.mountUI(mainUIEl);
+        }
+      } catch (err) { village = null; console.warn('[MainMode] 村莊佈置沒有啟動', err); }
 
       // 初始化地圖
       MapSystem.load('outdoor');
 
       // 主循環
       let rafId = null;
-      function loop(){ 
-        update(); 
-        draw(); 
-        rafId = requestAnimationFrame(loop); 
+      // 固定每秒 60 步：以前照螢幕更新次數走，144Hz 會快 2.4 倍
+      const STEP = 1000 / 60;
+      let lastLoop = 0, acc = 0, avg = STEP, prevX = player.x, prevY = player.y;
+      function loop(ts){
+        if (!lastLoop) lastLoop = ts - STEP;
+        const dt = Math.min(100, Math.max(0, ts - lastLoop)); lastLoop = ts; acc += dt; avg += (dt - avg) * 0.05;
+        while (acc >= STEP - 0.5) { acc -= STEP; prevX = player.x; prevY = player.y; update(); }
+        // 高更新率螢幕：畫在前後兩步之間，走路才會順。換地圖那一下不補
+        const nx = player.x, ny = player.y, k = avg > 14 ? 1 : Math.max(0, Math.min(1, acc / STEP));
+        if (k < 1 && Math.abs(nx - prevX) < 20 && Math.abs(ny - prevY) < 20) { player.x = prevX + (nx - prevX) * k; player.y = prevY + (ny - prevY) * k; }
+        try { draw(); } finally { player.x = nx; player.y = ny; }
+        rafId = requestAnimationFrame(loop);
       }
       
       // 等待一幀後啟動主循環，確保所有初始化完成
-      requestAnimationFrame(() => {
-        loop();
+      requestAnimationFrame((ts) => {
+        loop(ts);
         // 主循環啟動後，隱藏過渡層（由 GameModeManager 的 TransitionLayer 管理）
         // 使用 setTimeout 確保所有初始化（包括地圖生成、家具載入等）都完成
         setTimeout(() => {
@@ -2924,6 +2969,7 @@
       // 儲存 cleanup 入口
       this._cleanup = () => {
         if (rafId) cancelAnimationFrame(rafId); rafId = null;
+        try { if (village) village.destroy(); } catch(_) {} village = null;
         try { if (window.MainGifOverlay && typeof window.MainGifOverlay.hide === 'function') window.MainGifOverlay.hide('main-player'); } catch(_) {}
         try { if (window.MainGifOverlay && typeof window.MainGifOverlay.clearAll === 'function') window.MainGifOverlay.clearAll(); } catch(_) {}
         try { if (mainUIEl && mainUIEl.parentNode) mainUIEl.parentNode.removeChild(mainUIEl); } catch(_) {}

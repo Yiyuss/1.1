@@ -73,7 +73,10 @@ class TDMap {
         const center = { row: targetRow, col: targetCol };
         
         this.resetPathFlags();
-        const templates = this.getDirectionalTemplates(targetRow, targetCol);
+        const routes = this.config.MAPDEF && this.config.MAPDEF.routes;
+        const templates = routes
+            ? routes.map(r => ({ name: r.name, points: r.p.map(q => ({ row: q[0], col: q[1] })) }))
+            : this.getDirectionalTemplates(targetRow, targetCol);
         const paths = [];
         
         templates.forEach(template => {
@@ -535,9 +538,13 @@ class TDMap {
             });
         }
         
-        // 繪製可建造區域
-        ctx.fillStyle = 'rgba(0, 255, 0, 0.12)';
+    }
+    
+    // 可以蓋塔的格子。只在準備蓋塔時畫，平常路已經看得很清楚
+    renderBuildable(ctx, camX, camY, vw, vh) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
         this.buildableCells.forEach(cell => {
+            if (cell.x > camX + vw || cell.y > camY + vh || cell.x + 80 < camX || cell.y + 80 < camY) return;
             if (!cell.hasTower && !cell.isPath) {
                 ctx.fillRect(
                     cell.x + 2, 

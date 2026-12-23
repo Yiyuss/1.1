@@ -584,7 +584,7 @@
               const tailSize = opts.cometSize * (1 - tail * 0.15);
               
               // 延遲發射模擬彗星尾
-              setTimeout(() => {
+              BS.later(() => {
                 const vx = Math.cos(tailAngle) * tailSpeed;
                 const vy = Math.sin(tailAngle) * tailSpeed;
                 

@@ -101,6 +101,7 @@ function safePlayDefense(ctx) {
       let paused = false;
       let tdGame = null;
       let tdUI = null;
+      let chooser = null;
       
       // 檢查TD組件是否已經預載入 - 使用延遲檢查確保腳本載入完成
       function checkTDComponents() {
@@ -168,7 +169,26 @@ function safePlayDefense(ctx) {
         } catch(_){}
       }
 
+      // 先選難度再開始。測試可以直接給 params.tdDifficulty
       function initializeTDGame() {
+        const given = params && params.tdDifficulty;
+        const root = document.getElementById('defense-ui');
+        if (given || !root) { startTDGame(given || 'normal'); return; }
+        chooser = window.TDExtraUI.pick(root, params && params.selectedMap && params.selectedMap.id, (id) => {
+          chooser = null;
+          startTDGame(id);
+          startDomUI();
+          try { window.DefenseUI._startTs = performance.now(); } catch(_) {}
+        });
+      }
+
+      function startDomUI() {
+        if (typeof window.TDDefenseDomUI !== 'undefined' && typeof window.TDDefenseDomUI.init === 'function' && tdGame) {
+          window.TDDefenseDomUI.init(tdGame);
+        }
+      }
+
+      function startTDGame(difficulty) {
         try {
           console.log('開始初始化TD遊戲...');
           console.log('畫布尺寸:', canvas.width, 'x', canvas.height);
@@ -214,7 +234,7 @@ function safePlayDefense(ctx) {
           // 創建TD遊戲實例
           console.log('創建TDGame實例...');
           try {
-            tdGame = new TDGame(canvas, ctx2d, ctx.resources, ctx.audio);
+            tdGame = new TDGame(canvas, ctx2d, ctx.resources, ctx.audio, { mapId: params && params.selectedMap && params.selectedMap.id, difficulty });
             // 傳遞選定地圖資訊，確保背景鍵一致（不影響 SaveCode）
             try {
               tdGame.selectedMap = params && params.selectedMap ? params.selectedMap : null;
@@ -375,6 +395,9 @@ function safePlayDefense(ctx) {
             const m = document.getElementById('defense-menu');
             return !!(m && !m.classList.contains('hidden'));
           },
+          ultShow: function () { return !!tdGame && !tdGame.isGameOver && !tdGame.isGameWon; },
+          ultReady: function () { return !!tdGame && tdGame.energy >= TDRules.ULT.max; },
+          ult: function () { if (tdGame) tdGame.castUltimate(); },
           showCancel: function () { return !!(tdGame && tdGame.buildMode); },
           cancel: function () { if (tdGame && typeof tdGame.handleRightClick === 'function') tdGame.handleRightClick(); }
         };
@@ -402,7 +425,9 @@ function safePlayDefense(ctx) {
           const hidden = document.visibilityState === 'hidden';
           paused = !!hidden;
           if (tdGame) {
-            tdGame.isPaused = !!hidden;
+            // 選單開著時切回來不要自動繼續
+            const m = document.getElementById('defense-menu');
+            tdGame.isPaused = !!hidden || !!(m && !m.classList.contains('hidden'));
           }
           if (!hidden && !(window.TDDefenseSettlement && window.TDDefenseSettlement.isVisible)) {
             ensureGameMusicPlaying();
@@ -438,7 +463,7 @@ function safePlayDefense(ctx) {
         }
         
         // 顯示載入中訊息
-        if (!tdGame) {
+        if (!tdGame && !chooser) {
           ctx2d.fillStyle = '#ffffff';
           ctx2d.font = 'bold 24px Arial';
           ctx2d.textAlign = 'center';
@@ -511,7 +536,7 @@ function safePlayDefense(ctx) {
         }
         try {
           if (typeof window.DefenseUI !== 'undefined' && typeof window.DefenseUI.advanceBars === 'function') {
-            window.DefenseUI.advanceBars(dt, paused);
+            window.DefenseUI.advanceBars();
           }
         } catch(_){}
         ctx.timers.requestAnimationFrame(loop);
@@ -545,13 +570,12 @@ function safePlayDefense(ctx) {
           }
         }
         // 初始化防禦模式 DOM UI（頂部 HUD + 建塔面板 + 塔資訊）
-        if (typeof window.TDDefenseDomUI !== 'undefined' && typeof window.TDDefenseDomUI.init === 'function' && tdGame) {
-          window.TDDefenseDomUI.init(tdGame);
-        }
+        startDomUI();
       } catch(_){}
       
       // 清理函數
       window.cleanupTDGame = function() {
+        try { if (chooser) { chooser.remove(); chooser = null; } window.TDDefenseDomUI.dispose(); } catch(_) {}
         try {
           if (tdGame) {
             // 清理TD遊戲資源

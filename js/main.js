@@ -19,7 +19,6 @@ document.addEventListener('DOMContentLoaded', function() {
     renderRegardingLinks();
     renderConfirmDialogs();
     renderPromptModals();
-    renderBackupSections();
     // 開始按鈕
     const startButton = document.getElementById('start-button');
     startButton.addEventListener('click', function() {
@@ -467,6 +466,19 @@ function setupCharacterSelection() {
         }
     };
 
+    // 生存屬性直接從設定組出來，改數值不用另外改字
+    const survivalText = (c) => {
+        const k = c.survivalPerk || {}, pct = v => Math.round(v * 100) + '%', out = ['血量 ' + (CONFIG.PLAYER.MAX_HEALTH + (c.hpBonus || 0))];
+        if (c.critChanceBonusPct) out.push('爆擊 +' + pct(c.critChanceBonusPct));
+        if (c.dodgeChanceBonusPct) out.push('迴避 ' + pct(c.dodgeChanceBonusPct));
+        if (k.def) out.push('每次少受 ' + k.def + ' 點傷害');
+        if (k.speed) out.push('移動 +' + pct(k.speed));
+        if (k.pickup) out.push('撿取範圍 +' + pct(k.pickup));
+        if (k.exp) out.push('經驗 +' + pct(k.exp));
+        if (k.regen) out.push('自然回血 +' + pct(k.regen));
+        return out.join('、');
+    };
+
     const updatePreview = (ch) => {
         if (!ch) return;
         picked = ch;
@@ -474,7 +486,7 @@ function setupCharacterSelection() {
         const imgObj = (Game.images && Game.images[key]) ? Game.images[key] : null;
         if (previewImg) previewImg.src = imgObj ? imgObj.src : `assets/images/${key}.png`;
         if (previewName) previewName.textContent = ch.name || '角色';
-        if (previewDesc) previewDesc.textContent = ch.description || '角色介紹';
+        if (previewDesc) previewDesc.textContent = (ch.description || '角色介紹') + '\n生存屬性：' + survivalText(ch) + (ch.defensePerk ? '\n防禦特長：' + ch.defensePerk.text : '');
 
         // 渲染專屬技能圖示（依介紹文字解析）
         const skillsBox = document.getElementById('char-preview-skills');
@@ -855,115 +867,6 @@ function _appendRegardingLinks(host, slots) {
         a.setAttribute('rel', 'noopener');
         a.textContent = slot.label || '';
         host.appendChild(a);
-    });
-    host.setAttribute('data-rendered', '1');
-}
-
-// 引繼碼表單由 BACKUP_SECTIONS 生成。主體上下兩塊、冒險同一塊。不改 SaveCode。
-function renderBackupSections() {
-    const host = document.getElementById('backup-sections-host');
-    if (!host || host.getAttribute('data-rendered') === '1') return;
-    const slots = (typeof CONFIG !== 'undefined' && CONFIG.BACKUP_SECTIONS) ? CONFIG.BACKUP_SECTIONS : [];
-    host.innerHTML = '';
-    const h2Style = 'margin:0 0 6px;';
-    const fieldStyle = 'width:100%;';
-    const copyStyle = 'margin-top:6px;';
-    function addOut(parent, slot) {
-        const box = document.createElement('div');
-        box.setAttribute('style', 'margin-top:8px;');
-        const label = document.createElement('label');
-        label.setAttribute('for', slot.outId);
-        label.textContent = slot.outLabel || '';
-        const input = document.createElement('input');
-        input.id = slot.outId;
-        input.type = 'text';
-        input.readOnly = true;
-        input.placeholder = slot.outPlaceholder || '';
-        input.setAttribute('style', fieldStyle);
-        const copy = document.createElement('button');
-        copy.id = slot.copyId;
-        copy.className = 'ghost';
-        copy.setAttribute('style', copyStyle);
-        copy.textContent = '複製';
-        box.appendChild(label);
-        box.appendChild(input);
-        box.appendChild(copy);
-        parent.appendChild(box);
-    }
-    slots.forEach(function (slot) {
-        if (!slot || !slot.layout) return;
-        const content = document.createElement('div');
-        content.className = 'content';
-        if (slot.contentStyle) content.setAttribute('style', slot.contentStyle);
-        const title = document.createElement('h2');
-        title.setAttribute('style', h2Style);
-        title.textContent = slot.title || '';
-        const desc = document.createElement('p');
-        desc.textContent = slot.desc || '';
-        content.appendChild(title);
-        content.appendChild(desc);
-        if (slot.layout === 'split-out') {
-            const gen = document.createElement('button');
-            gen.id = slot.genId;
-            gen.className = 'primary';
-            gen.textContent = slot.genLabel || '';
-            content.appendChild(gen);
-            addOut(content, slot);
-        } else if (slot.layout === 'split-in') {
-            const label = document.createElement('label');
-            label.setAttribute('for', slot.inId);
-            label.textContent = slot.inLabel || '';
-            const input = document.createElement('input');
-            input.id = slot.inId;
-            input.type = 'text';
-            input.placeholder = slot.inPlaceholder || '';
-            input.setAttribute('style', fieldStyle);
-            const apply = document.createElement('button');
-            apply.id = slot.applyId;
-            apply.className = 'primary';
-            apply.setAttribute('style', copyStyle);
-            apply.textContent = slot.applyLabel || '';
-            content.appendChild(label);
-            content.appendChild(input);
-            content.appendChild(apply);
-        } else if (slot.layout === 'nested') {
-            const genWrap = document.createElement('div');
-            genWrap.setAttribute('style', 'margin-bottom:12px;');
-            const gen = document.createElement('button');
-            gen.id = slot.genId;
-            gen.className = 'primary';
-            gen.textContent = slot.genLabel || '';
-            genWrap.appendChild(gen);
-            addOut(genWrap, slot);
-            content.appendChild(genWrap);
-            const inWrap = document.createElement('div');
-            const inTitle = document.createElement('h2');
-            inTitle.setAttribute('style', h2Style);
-            inTitle.textContent = slot.inTitle || '';
-            const inDesc = document.createElement('p');
-            inDesc.setAttribute('style', 'margin:0 0 4px;');
-            inDesc.textContent = slot.inDesc || '';
-            const label = document.createElement('label');
-            label.setAttribute('for', slot.inId);
-            label.textContent = slot.inLabel || '';
-            const input = document.createElement('input');
-            input.id = slot.inId;
-            input.type = 'text';
-            input.placeholder = slot.inPlaceholder || '';
-            input.setAttribute('style', fieldStyle);
-            const apply = document.createElement('button');
-            apply.id = slot.applyId;
-            apply.className = 'primary';
-            apply.setAttribute('style', copyStyle);
-            apply.textContent = slot.applyLabel || '';
-            inWrap.appendChild(inTitle);
-            inWrap.appendChild(inDesc);
-            inWrap.appendChild(label);
-            inWrap.appendChild(input);
-            inWrap.appendChild(apply);
-            content.appendChild(inWrap);
-        }
-        host.appendChild(content);
     });
     host.setAttribute('data-rendered', '1');
 }
@@ -2024,159 +1927,26 @@ const KeyboardRouter = {
     }
 };
 
-// 新增：引繼碼介面事件綁定（開始畫面 -> 引繼碼畫面）
+// 備份畫面（開始畫面 → 手動備份）。內容和功能都在 js/backup_screen.js
 function setupBackupInterface() {
-    renderBackupSections();
     const backupBtn = document.getElementById('backup-button');
     const backupScreen = document.getElementById('backup-screen');
     const startScreen = document.getElementById('start-screen');
-    const backBtn = document.getElementById('backup-back');
-    const genBtn = document.getElementById('backup-generate');
-    const outputInput = document.getElementById('backup-code-output');
-    const copyBtn = document.getElementById('backup-copy');
-    const applyBtn = document.getElementById('backup-apply');
-    const inputField = document.getElementById('backup-code-input');
-    // 冒險模式專用引繼碼欄位
-    const advGenBtn = document.getElementById('adventure-backup-generate');
-    const advOutputInput = document.getElementById('adventure-backup-code-output');
-    const advCopyBtn = document.getElementById('adventure-backup-copy');
-    const advApplyBtn = document.getElementById('adventure-backup-apply');
-    const advInputField = document.getElementById('adventure-backup-code-input');
-
-    if (backupBtn && backupScreen && startScreen) {
-        backupBtn.addEventListener('click', () => {
-            playClick();
-            hide(startScreen);
-            show(backupScreen);
-            // 保持選單音樂
-            try {
-                if (typeof AudioScene !== 'undefined' && AudioScene.enterMenu) {
-                    AudioScene.enterMenu();
-                } else if (AudioManager.playMusic) {
-                    AudioManager.playMusic('menu_music');
-                }
-            } catch (_) {}
-        });
-    }
-    if (backBtn && backupScreen && startScreen) {
-        backBtn.addEventListener('click', () => {
-            hide(backupScreen);
-            show(startScreen);
-        });
-    }
-    if (genBtn && outputInput) {
-        genBtn.addEventListener('click', async () => {
-            playClick();
-            try {
-                if (typeof SaveCode !== 'undefined' && SaveCode.generate) {
-                    const code = await SaveCode.generate();
-                    outputInput.value = code || '';
-                }
-            } catch (e) {
-                console.error('生成引繼碼失敗', e);
-                alert('生成引繼碼失敗');
-            }
-        });
-    }
-    if (copyBtn && outputInput) {
-        copyBtn.addEventListener('click', async () => {
-            playClick2();
-            const text = outputInput.value || '';
-            if (!text) return;
-            try {
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    await navigator.clipboard.writeText(text);
-                    alert('已複製到剪貼簿');
-                } else {
-                    // 後備方案：選取輸入框內容，提示使用者手動複製
-                    outputInput.focus();
-                    outputInput.select();
-                    alert('請按 Ctrl+C 進行複製');
-                }
-            } catch (e) {
-                alert('複製失敗，請手動選取後 Ctrl+C');
-            }
-        });
-    }
-    if (applyBtn && inputField) {
-        applyBtn.addEventListener('click', async () => {
-            playClick();
-            const code = (inputField.value || '').trim();
-            if (!code) {
-                alert('請先輸入引繼碼');
-                return;
-            }
-            try {
-                if (typeof SaveCode !== 'undefined' && SaveCode.apply) {
-                    await SaveCode.apply(code);
-                }
-            } catch (e) {
-                console.error('套用引繼碼失敗', e);
-                alert('套用引繼碼失敗');
-            }
-        });
-    }
-
-    // 冒險模式：生成引繼碼（僅包含 terraria_save）
-    if (advGenBtn && advOutputInput) {
-        advGenBtn.addEventListener('click', async () => {
-            playClick();
-            try {
-                if (typeof AdventureSaveCode === 'undefined' || typeof AdventureSaveCode.generate !== 'function') {
-                    alert('冒險模式引繼碼模組不可用，請確認腳本載入順序。');
-                    return;
-                }
-                const code = await AdventureSaveCode.generate();
-                advOutputInput.value = code || '';
-            } catch (e) {
-                console.error('生成冒險模式引繼碼失敗', e);
-                alert(e && e.message ? e.message : '生成冒險模式引繼碼失敗');
-            }
-        });
-    }
-
-    // 冒險模式：複製引繼碼
-    if (advCopyBtn && advOutputInput) {
-        advCopyBtn.addEventListener('click', async () => {
-            playClick2();
-            const text = advOutputInput.value || '';
-            if (!text) return;
-            try {
-                if (navigator.clipboard && navigator.clipboard.writeText) {
-                    await navigator.clipboard.writeText(text);
-                    alert('已複製冒險模式引繼碼到剪貼簿');
-                } else {
-                    advOutputInput.focus();
-                    advOutputInput.select();
-                    alert('請按 Ctrl+C 複製冒險模式引繼碼');
-                }
-            } catch (e) {
-                alert('複製失敗，請手動選取後 Ctrl+C');
-            }
-        });
-    }
-
-    // 冒險模式：套用引繼碼（只覆蓋 terraria_save）
-    if (advApplyBtn && advInputField) {
-        advApplyBtn.addEventListener('click', async () => {
-            playClick();
-            const code = (advInputField.value || '').trim();
-            if (!code) {
-                alert('請先輸入冒險模式引繼碼');
-                return;
-            }
-            try {
-                if (typeof AdventureSaveCode === 'undefined' || typeof AdventureSaveCode.apply !== 'function') {
-                    alert('冒險模式引繼碼模組不可用，請確認腳本載入順序。');
-                    return;
-                }
-                await AdventureSaveCode.apply(code);
-            } catch (e) {
-                console.error('套用冒險模式引繼碼失敗', e);
-                alert('套用冒險模式引繼碼失敗');
-            }
-        });
-    }
+    if (!backupBtn || !backupScreen || !startScreen) return;
+    BackupScreen.init();
+    backupBtn.addEventListener('click', () => {
+        playClick();
+        hide(startScreen);
+        show(backupScreen);
+        BackupScreen.open();
+        // 保持選單音樂
+        try { AudioScene.enterMenu(); } catch (_) {}
+    });
+    document.getElementById('backup-back').addEventListener('click', () => {
+        playClick();
+        hide(backupScreen);
+        show(startScreen);
+    });
 }
 
 // 新增：成就介面事件綁定（開始畫面 -> 成就畫面）

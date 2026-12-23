@@ -2,7 +2,8 @@
 // 整合所有系統，管理遊戲流程
 
 class TDGame {
-    constructor(canvas, ctx, resources, audioManager) {
+    // options.mapId / options.difficulty 見 TDRules；沒給就是第一張地圖的普通難度
+    constructor(canvas, ctx, resources, audioManager, options = {}) {
         try {
             this.canvas = canvas;
             this.ctx = ctx;
@@ -15,7 +16,10 @@ class TDGame {
             }
             
             // 遊戲配置
-            this.config = TD_CONFIG;
+            this.config = TDRules.build(options.mapId, options.difficulty, (typeof Game !== 'undefined' && Game.selectedCharacter && Game.selectedCharacter.defensePerk) || null);
+            this.energy = 0; // 守城大招的能量
+            this.eaten = 0;  // 熙歌的特長：打倒幾隻了
+            this.speedMul = 1; // 1 或 2 倍速
             
             // 檢查TDGameState是否可用
             if (typeof TDGameState === 'undefined') {
@@ -23,7 +27,7 @@ class TDGame {
             }
             
             // 遊戲狀態
-            this.gameState = new TDGameState();
+            this.gameState = new TDGameState(this.config);
             
             // 檢查TDMap是否可用
             if (typeof TDMap === 'undefined') {
@@ -73,7 +77,10 @@ class TDGame {
             // 遊戲時間
             this.currentTime = Date.now();
             this.lastTime = this.currentTime;
+            TDClock.t = this.currentTime;
             this.gameTime = 0;
+            this.notices = [];
+            this.props = TDArt.props(this.map, this.config);
             
             // 遊戲狀態
             this.isPaused = false;
@@ -164,11 +171,21 @@ class TDGame {
         // 綁定敵人管理器回調
         this.enemyManager.onEnemyDeath = (enemy) => {
             this.playSound('enemy_death');
+            const eat = this.config.PERK.eat;
+            if (eat && ++this.eaten % eat === 0) this.gameState.repairBase(1);
         };
         
         // 敵人撞到主堡的音效由 TDEnemyManager 內部使用 TD_CONFIG.SOUNDS.ENEMY_REACH_BASE 控制
         // 這裡不再額外播放 'bo'，避免殘留舊音效或重複播放
         this.enemyManager.onEnemyReachEnd = null;
+        
+        // 大魔王跺腳：範圍內的塔暫時不能攻擊
+        this.enemyManager.onStomp = (x, y, r, ms) => {
+            let n = 0;
+            this.towerManager.towers.forEach(t => { if (TDDist.within(t.x, t.y, x, y, r)) { t.stunUntil = this.currentTime + ms; n++; } });
+            if (n) this.notice(`${n} 座塔被震暈 ${ms / 1000} 秒`);
+        };
+        this.enemyManager.onNotice = (text) => this.notice(text);
         
         this.enemyManager.onGoldReward = (gold) => {
             this.gameState.addEnemyGold(gold);
@@ -195,8 +212,7 @@ class TDGame {
             
             // 重置遊戲時間
             this.gameTime = 0;
-            this.currentTime = Date.now();
-            this.lastTime = this.currentTime;
+            this.lastTime = Date.now();
             
             // 初始化第一波（延遲開始，讓玩家有準備時間）
             setTimeout(() => {
@@ -217,12 +233,16 @@ class TDGame {
         // 在這裡綁定各種回調函數
     }
     
-    // 更新遊戲
+    notice(text) {
+        this.notices.push({ text, t: Date.now() });
+        if (this.notices.length > 3) this.notices.shift();
+    }
+    
+    // 更新遊戲。真實時間換成遊戲時間：暫停不走、2 倍速走兩倍，太長的一格切成好幾小步
     update() {
-        // 先更新時間基準，確保暫停期間不會累積巨大的 deltaTime
-        this.currentTime = Date.now();
-        const deltaTime = this.currentTime - this.lastTime;
-        this.lastTime = this.currentTime;
+        const real = Date.now();
+        const passed = Math.max(0, Math.min(250, real - this.lastTime));
+        this.lastTime = real;
         // 將暫停狀態同步到遊戲狀態，供其他系統（如敵人管理器）參考
         this.gameState.isPaused = this.isPaused;
         
@@ -231,6 +251,16 @@ class TDGame {
             return;
         }
         
+        const total = passed * this.speedMul, n = Math.max(1, Math.ceil(total / 34));
+        for (let i = 0; i < n && !this.isGameOver && !this.isGameWon; i++) this.step(total / n);
+        
+        // 更新UI
+        this.updateUI();
+    }
+    
+    step(deltaTime) {
+        this.currentTime += deltaTime;
+        TDClock.t = this.currentTime;
         this.gameTime += deltaTime;
         
         // 更新遊戲邏輯
@@ -247,8 +277,13 @@ class TDGame {
         // 更新敵人
         this.enemyManager.update(deltaTime, this.currentTime);
         
+        // 大招能量：場上有怪才集氣，準備時間不集
+        const PK = this.config.PERK;
+        if (this.enemyManager.enemies.length) this.energy = Math.min(TDRules.ULT.max, this.energy + TDRules.ULT.perSec * (PK.charge || 1) * deltaTime / 1000);
+        
         // 更新防禦塔
-        this.towerManager.update(this.currentTime, this.enemyManager);
+        this.towerManager.star = PK.star ? { x: this.player.x, y: this.player.y, r: PK.starRange, v: PK.star } : null;
+        this.towerManager.update(this.currentTime, this.enemyManager, deltaTime);
         
         // 更新主堡自動化技能
         this.updateBaseAutoSkills(deltaTime);
@@ -258,9 +293,32 @@ class TDGame {
         
         // 檢查遊戲結束條件
         this.checkGameEnd();
-        
-        // 更新UI
-        this.updateUI();
+    }
+    
+    // 守城大招（Q）：把畫面上的怪推回去。畫面上沒有怪就不放，能量留著
+    castUltimate() {
+        const U = TDRules.ULT, now = this.currentTime, E = this.enemyManager;
+        if (this.isPaused || this.isGameOver || this.isGameWon) return false;
+        if (this.energy < U.max) { this.notice(`大招還沒集滿（${Math.floor(this.energy)}/${U.max}）`); return false; }
+        const x0 = this.camera.x, y0 = this.camera.y, x1 = x0 + this.canvas.width, y1 = y0 + this.canvas.height;
+        const hit = E.enemies.filter(e => e.isAlive && e.x > x0 && e.x < x1 && e.y > y0 && e.y < y1);
+        if (!hit.length) { this.notice('畫面上沒有怪，大招先留著'); return false; }
+        this.energy = 0;
+        for (const e of hit) {
+            const king = e.isKing;
+            if (!king) e.pushUntil = now + U.push;
+            // 棉花幽靈不怕停住，只會被推
+            if (!e.enemyConfig.noSlow) e.freezeUntil = Math.max(e.freezeUntil, now + (king ? U.kingStop : U.push + U.stop));
+            if (e.shieldUntil > now) continue;
+            // 一次打到好幾百隻，直接扣血，不跳數字
+            e.hitFlashTime = 200; e.hp -= e.maxHp * (king ? U.kingDmg : U.dmg);
+            if (e.hp <= 0) { e.hp = 0; e.die(); }
+        }
+        const p = this.player;
+        [700, 520, 340].forEach((r, i) => E.fx.push({ x: p.x, y: p.y, r, c: ['#fff3b0', '#ffc94d', '#ff9fcf'][i], t: now + i * 90 }));
+        this.playSound('level_up');
+        this.notice(`守城大招！推開 ${hit.length} 隻`);
+        return true;
     }
     
     // 更新波次
@@ -300,12 +358,8 @@ class TDGame {
         const nextWave = this.gameState.wave;
         if (nextWave >= this.config.GAME.MAX_WAVES) return;
         
-        // 啟動下一波，讓 TDGameState 依照 10 秒邏輯產生本波的 waveSpawnQueue，
-        // 並重置敵人排隊偏移，確保新一波的怪物都從起點開始排隊。
+        // 啟動下一波，讓 TDGameState 產生本波的 waveSpawnQueue。
         this.gameState.startWave(nextWave);
-        if (this.enemyManager && typeof this.enemyManager.startNewWave === 'function') {
-            this.enemyManager.startNewWave();
-        }
         
         this.playSound(TD_CONFIG.SOUNDS.WAVE_START);
     }
@@ -342,6 +396,7 @@ class TDGame {
     
     // 遊戲失敗
     onGameOver() {
+        this.saveRecord(false);
         try {
             if (window.TDDefenseSettlement && typeof window.TDDefenseSettlement.show === 'function') {
                 window.TDDefenseSettlement.show('failure', this.buildSettlementStats('failure'));
@@ -353,6 +408,7 @@ class TDGame {
     
     // 遊戲勝利
     onGameWin() {
+        this.saveRecord(true);
         try {
             if (window.TDDefenseSettlement && typeof window.TDDefenseSettlement.show === 'function') {
                 window.TDDefenseSettlement.show('victory', this.buildSettlementStats('victory'));
@@ -362,12 +418,17 @@ class TDGame {
         }
     }
     
+    // 記到第幾波。普通難度的成就和原本一樣，由結算畫面處理
+    saveRecord(won) {
+        TDRules.record(this.config.MAPDEF.id, this.config.DIFF.id, this.gameState.wave + 1, won);
+    }
+    
     buildSettlementStats(resultType) {
         return {
             result: resultType,
             timeSec: Math.max(0, Math.floor(this.gameTime / 1000)),
             wave: this.gameState.wave + 1,
-            maxWave: this.config.GAME.MAX_WAVES,
+            maxWave: this.config.DIFF.endless ? '∞（無盡）' : `${this.config.GAME.MAX_WAVES}（${this.config.DIFF.name}）`,
             gold: this.gameState.gold,
             totalGoldEarned: this.gameState.totalGoldEarned,
             totalGoldSpent: this.gameState.totalGoldSpent,
@@ -552,6 +613,8 @@ class TDGame {
         this.isGameOver = false;
         this.isGameWon = false;
         this.gameTime = 0;
+        this.energy = 0;
+        this.eaten = 0;
         
         this.exitBuildMode();
     }
@@ -575,35 +638,11 @@ class TDGame {
         const camY = Math.round(this.camera.y);
         this.ctx.translate(-camX, -camY);
         
-        // 繪製背景圖片（位於最下層）- 使用九宮格方式拼成4K，保持畫質
-        const bgImg = this.resources && typeof this.resources.getImage === 'function'
-            ? (this.resources.getImage(this.backgroundKey || '')
-               || this.resources.getImage('defense_bg4')
-               || this.resources.getImage('background4'))
-            : null;
-        if (bgImg) {
-            // 使用九宮格方式拼成4K（3x3），每格1280x720，總共3840x2160
-            // 這樣可以保持原始畫質，不會因為拉伸而模糊
-            const zoneWidth = this.config.MAP.ZONES.width;   // 1280
-            const zoneHeight = this.config.MAP.ZONES.height; // 720
-            const zonesCols = this.config.MAP.ZONES.cols;    // 3
-            const zonesRows = this.config.MAP.ZONES.rows;    // 3
-            
-            // 繪製九宮格背景
-            for (let row = 0; row < zonesRows; row++) {
-                for (let col = 0; col < zonesCols; col++) {
-                    const x = col * zoneWidth;
-                    const y = row * zoneHeight;
-                    // 使用原始尺寸繪製，不拉伸
-                    this.ctx.drawImage(bgImg, x, y, zoneWidth, zoneHeight);
-                }
-            }
-        }
-        // 背景邏輯：不再繪製顏色或網格，讓美術背景透出
-        this.renderBackground();
-        
-        // 繪製地圖
-        this.map.render(this.ctx, false, false); // 不顯示網格
+        // 地面整張烤好了，只搬看得到的那一塊
+        TDArt.drawGround(this.ctx, this.map, this.config, camX, camY, this.canvas.width, this.canvas.height);
+        this.enemyManager.view = { x: camX, y: camY, w: this.canvas.width, h: this.canvas.height };
+        if (this.buildMode) this.map.renderBuildable(this.ctx, camX, camY, this.canvas.width, this.canvas.height);
+        this.renderRoadsAndProps(camX, camY);
 
         // 繪製主堡圖片（Nexus.png），大小約為原本的 1.5 倍，並維持 1502x1212 比例
         try {
@@ -686,6 +725,13 @@ class TDGame {
             this.ctx.restore();
         }
         
+        // 厄倫蒂兒的特長範圍
+        const star = this.towerManager.star;
+        if (star) {
+            this.ctx.save(); this.ctx.setLineDash([10, 8]); this.ctx.lineWidth = 2; this.ctx.strokeStyle = 'rgba(255,225,120,.75)';
+            this.ctx.beginPath(); this.ctx.arc(star.x, star.y, star.r, 0, Math.PI * 2); this.ctx.stroke(); this.ctx.restore();
+        }
+        
         // 繪製玩家（非GIF在Canvas上繪製，GIF由TDGifOverlay在最後統一處理）
         if (this.config.DEBUG) { console.log('開始繪製玩家...'); }
         this.player.render(this.ctx, this.resources);
@@ -695,6 +741,16 @@ class TDGame {
             if (effect && typeof effect.draw === 'function') {
                 effect.draw(this.ctx);
             }
+        }
+        
+        // 被震暈的塔頭上轉星星（GIF 塔在網頁層，所以畫在上方）
+        this.towerManager.towers.forEach(t => {
+            if (t.stunUntil <= this.currentTime) return;
+            for (let i = 0; i < 3; i++) { const a = this.currentTime / 200 + i * 2.1; this.ctx.fillStyle = '#ffe14d'; this.ctx.fillRect(t.x + Math.cos(a) * 24 - 3, t.y - 44 + Math.sin(a) * 7 - 3, 7, 7); }
+        });
+        if (this.selectedTower) {
+            this.ctx.fillStyle = 'rgba(255,255,255,.1)'; this.ctx.strokeStyle = 'rgba(255,255,255,.75)'; this.ctx.lineWidth = 2;
+            this.ctx.beginPath(); this.ctx.arc(this.selectedTower.x, this.selectedTower.y, this.selectedTower.range, 0, Math.PI * 2); this.ctx.fill(); this.ctx.stroke();
         }
         
         // 在世界座標繪製主堡血量條
@@ -748,7 +804,9 @@ class TDGame {
                 const targetWidthIce = Math.floor(targetHeight * aspectIce);
                 const targetWidthElement = Math.floor(targetHeight * aspectElement);
 
-                this.towerManager.towers.forEach((tower, idx) => {
+                this.towerManager.towers.forEach((tower) => {
+                    // 編號跟著塔走。用順序編號的話，賣掉一座後面的動畫全部會重來
+                    const idx = tower.uid || (tower.uid = ++this._uid || (this._uid = 1));
                     const screenX = tower.x - camX;
                     const screenY = tower.y - camY;
                     if (tower.type === 'SLOW') {
@@ -810,9 +868,21 @@ class TDGame {
         // 結算畫面由 TDDefenseSettlement 接手
     }
     
-    // 渲染背景
-    renderBackground() {
-        // 背景邏輯目前交由上層背景圖片處理，此處不再繪製任何內容
+    // 出怪口、裝飾（作者不要路上的箭頭，太顯眼）
+    renderRoadsAndProps(camX, camY) {
+        const c = this.ctx, vw = this.canvas.width, vh = this.canvas.height;
+        const seen = (x, y, m) => x > camX - m && x < camX + vw + m && y > camY - m && y < camY + vh + m;
+        const g = TDArt.art('gate');
+        this.map.paths.forEach(p => {
+            const x = Math.max(60, Math.min(3780, p.start.col * 80 + 40)), y = Math.max(60, Math.min(2100, p.start.row * 80 + 40));
+            if (seen(x, y, 80)) c.drawImage(g, x - g.artW / 2, y - g.artH / 2 - 12, g.artW, g.artH);
+        });
+        const S = this.config.MAPDEF.theme === 'snow' ? 'rgba(70,100,140,.18)' : 'rgba(40,60,30,.2)';
+        for (const o of this.props) {
+            if (o.cell.hasTower || !seen(o.x, o.y - 40, 70)) continue;
+            c.fillStyle = S; c.beginPath(); c.ellipse(o.x, o.y - 2, o.img.artW * .36, o.img.artW * .13, 0, 0, 7); c.fill();
+            c.drawImage(o.img, Math.round(o.x - o.img.artW / 2), o.y - o.img.artH, o.img.artW, o.img.artH);
+        }
     }
     
     // 渲染建造預覽
@@ -1009,12 +1079,14 @@ class TDGame {
      * - Input.keys (input.js) - 作為備用鍵盤狀態來源
      */
     handleKeyDown(event) {
+        // window 和 document 都有掛，同一次按鍵會來兩次。只認第一次，不然按 F 會切過去又切回來
+        if (event && typeof event === 'object') { if (event === this._lastKeyEvent) return; this._lastKeyEvent = event; }
         const rawEvent = (event && typeof event === 'object') ? event : null;
         const keyLower = rawEvent && rawEvent.key ? rawEvent.key.toLowerCase() : '';
         const codeLower = rawEvent && rawEvent.code ? rawEvent.code.toLowerCase() : '';
         const fallback = (event && typeof event === 'string') ? event.toLowerCase() : '';
 
-        if (rawEvent && rawEvent.ctrlKey && (keyLower === 'm' || codeLower === 'keym' || fallback === 'm')) {
+        if (window.ADMIN_LOCAL === true && rawEvent && rawEvent.ctrlKey && (keyLower === 'm' || codeLower === 'keym' || fallback === 'm')) {
             if (typeof rawEvent.preventDefault === 'function') {
                 rawEvent.preventDefault();
             }
@@ -1072,7 +1144,7 @@ class TDGame {
                     if (rawEvent && typeof rawEvent.preventDefault === 'function') {
                         rawEvent.preventDefault();
                     }
-                    this.upgradeTower(this.selectedTower);
+                    this.upgradeTower(this.selectedTower, this.selectedTower.needBranch() ? 'A' : undefined);
                 }
                 break;
             case 'x':
@@ -1092,6 +1164,24 @@ class TDGame {
                 break;
             case '3':
                 this.enterBuildMode('SLOW');
+                break;
+            case '4':
+                this.enterBuildMode('CANNON');
+                break;
+            case '5':
+                this.enterBuildMode('SPEAKER');
+                break;
+            case 'c':
+            case 'C':
+                if (this.selectedTower && this.selectedTower.needBranch()) this.upgradeTower(this.selectedTower, 'B');
+                break;
+            case 'q':
+            case 'Q':
+                if (!rawEvent || !rawEvent.repeat) this.castUltimate();
+                break;
+            case 'f':
+            case 'F':
+                this.toggleSpeed();
                 break;
             default:
                 break;
@@ -1139,7 +1229,7 @@ class TDGame {
   forceVictory() {
     if (this.isGameWon) return;
     this.enemyManager.clear();
-    this.gameState.wave = this.config.GAME.MAX_WAVES - 1;
+    this.gameState.wave = TD_CONFIG.GAME.MAX_WAVES - 1;
     this.gameState.isWaveActive = false;
     this.gameState.isGameWon = true;
     this.checkGameEnd();
@@ -1147,10 +1237,14 @@ class TDGame {
   
   
   // 升級防禦塔
-  upgradeTower(tower) {
+  upgradeTower(tower, branch) {
     if (tower && this.towerManager) {
-      this.towerManager.upgradeTower(tower);
+      this.towerManager.upgradeTower(tower, branch);
     }
+  }
+  
+  toggleSpeed() {
+    this.speedMul = this.speedMul === 2 ? 1 : 2;
   }
   
   // 出售防禦塔

@@ -403,6 +403,7 @@ const RemotePlayerManager = (() => {
               const char = CONFIG.CHARACTERS.find(c => c && c.id === characterId);
               if (char) {
                 existingPlayer._remoteCharacter = char;
+                existingPlayer._charPerk = char.survivalPerk || null;
                 // 重新應用角色屬性
                 const baseMax = (typeof CONFIG !== "undefined" && CONFIG.PLAYER && CONFIG.PLAYER.MAX_HEALTH) ? CONFIG.PLAYER.MAX_HEALTH : 100;
                 const hpMul = char.hpMultiplier != null ? char.hpMultiplier : 1.0;
@@ -450,6 +451,7 @@ const RemotePlayerManager = (() => {
             const char = CONFIG.CHARACTERS.find(c => c && c.id === characterId);
             if (char) {
               player._remoteCharacter = char;
+              player._charPerk = char.survivalPerk || null;
               // 應用角色屬性（血量、速度等）
               const baseMax = (typeof CONFIG !== "undefined" && CONFIG.PLAYER && CONFIG.PLAYER.MAX_HEALTH) ? CONFIG.PLAYER.MAX_HEALTH : 100;
               const hpMul = char.hpMultiplier != null ? char.hpMultiplier : 1.0;
@@ -2941,8 +2943,8 @@ const Runtime = (() => {
           ultimateHealthBonus: (typeof p._teamUltimateHealthBonus === 'number' && p._teamUltimateHealthBonus > 0) ? Math.floor(p._teamUltimateHealthBonus) : 0,
           // 組隊大招結束回血：只有收大那一下帶變身前的血量，送出後清掉
           healthAbsolute: (typeof p._teamHealthAbsolute === 'number' && p._teamHealthAbsolute > 0) ? Math.floor(p._teamHealthAbsolute) : 0,
-          // 組隊拾取範圍：單機是 100×倍率，天賦最高 5
-          pickupRangeMultiplier: Math.max(1, Math.min(5, (typeof p.pickupRangeMultiplier === 'number' && p.pickupRangeMultiplier > 0) ? p.pickupRangeMultiplier : 1))
+          // 組隊拾取範圍：單機是 100×倍率，天賦最高 5，角色自帶再加一點
+          pickupRangeMultiplier: Math.max(1, Math.min(6, (typeof p.pickupRangeMultiplier === 'number' && p.pickupRangeMultiplier > 0) ? p.pickupRangeMultiplier : 1))
         };
         p._teamHealthUpgradeBonus = 0;
         p._teamUltimateHealthBonus = 0;

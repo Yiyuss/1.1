@@ -437,6 +437,9 @@
         } catch(e){}
       }
       
+      // 結算影片在進場後才載，不拖慢開網頁
+      try { if (global.SummaryPanels && global.SummaryPanels.warmVideos) global.SummaryPanels.warmVideos(id); } catch(_){}
+
       // 🔴 Step 9：enter 結束後延遲關掉過渡層並清理視頻（默認行為）
       // 如果模式需要更晚隱藏（如主線模式在主循環啟動後），可以在 enter() 中自己處理
       setTimeout(() => {

@@ -361,11 +361,30 @@ const BuffSystem = {
         player.awakeningEnergyRegenBoost = 0;
     },
     
+    // 角色自帶的小屬性（CONFIG.CHARACTERS 的 survivalPerk）。只有生存和組隊的玩家有 _charPerk，其他模式不受影響。
+    // 天賦會把這幾個數值整個蓋掉，所以先還原成沒加過的樣子，天賦算完再加上去，重算幾次都不會疊加
+    _resetCharPerk: function(player) {
+        if (!player._charPerk) return;
+        player.speed = CONFIG.PLAYER.SPEED;
+        player.pickupRangeMultiplier = 1.0;
+        player.damageReductionFlat = 0;
+    },
+    _addCharPerk: function(player) {
+        const k = player._charPerk;
+        if (!k) return;
+        if (k.speed) player.speed += CONFIG.PLAYER.SPEED * k.speed;
+        if (k.pickup) player.pickupRangeMultiplier += k.pickup;
+        if (k.def) player.damageReductionFlat += k.def;
+        if (k.regen) player.healthRegenSpeedMultiplier += k.regen;
+        // exp 在 Player.gainExperience 加，因為一顆經驗球只有幾點，直接乘會被捨去
+    },
+
     // 從天賦系統應用buff（使用本地天賦系統）
     applyBuffsFromTalents: function(player) {
         if (!player) return;
         try {
             this.clearDerivedCombatStats(player);
+            this._resetCharPerk(player);
             const hpLv = (typeof TalentSystem !== 'undefined' && TalentSystem.getTalentLevel)
                 ? TalentSystem.getTalentLevel('hp_boost') : 0;
             const defLv = (typeof TalentSystem !== 'undefined' && TalentSystem.getTalentLevel)
@@ -472,6 +491,7 @@ const BuffSystem = {
             if (oldMultiplier !== player.healthRegenSpeedMultiplier && player.healthRegenAccumulator != null) {
                 player.healthRegenAccumulator = 0;
             }
+            this._addCharPerk(player);
         } catch (e) {
             console.error('應用天賦buff失敗:', e);
         }
@@ -482,6 +502,7 @@ const BuffSystem = {
         if (!player || !talentLevels || typeof talentLevels !== 'object') return;
         try {
             this.clearDerivedCombatStats(player);
+            this._resetCharPerk(player);
             const hpLv = parseInt(talentLevels.hp_boost || 0, 10) || 0;
             const defLv = parseInt(talentLevels.defense_boost || 0, 10) || 0;
             const spdLv = parseInt(talentLevels.speed_boost || 0, 10) || 0;
@@ -590,6 +611,8 @@ const BuffSystem = {
             if (oldMultiplier !== player.healthRegenSpeedMultiplier && player.healthRegenAccumulator != null) {
                 player.healthRegenAccumulator = 0;
             }
+            
+            this._addCharPerk(player);
             
             // 應用屬性升級（局內等級加成）
             this.applyAttributeUpgrades(player);

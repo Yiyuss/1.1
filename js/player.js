@@ -809,7 +809,15 @@ class Player extends Entity {
         // options.ignoreMultiplier: 管理員/測試用途，直接增加固定經驗（不吃天賦/加成）
         const ignoreMultiplier = !!(options && options.ignoreMultiplier);
         const mul = ignoreMultiplier ? 1.0 : ((this.experienceGainMultiplier != null) ? this.experienceGainMultiplier : 1.0);
-        const finalAmount = Math.max(0, Math.floor((amount || 0) * mul));
+        let finalAmount = Math.max(0, Math.floor((amount || 0) * mul));
+        // 角色自帶的經驗加成：不到 1 點的先存著，存滿再給
+        const expPerk = (!ignoreMultiplier && this._charPerk && this._charPerk.exp) || 0;
+        if (expPerk && amount > 0) {
+            this._expPerkCarry = (this._expPerkCarry || 0) + amount * expPerk;
+            const whole = Math.floor(this._expPerkCarry + 1e-6);
+            this._expPerkCarry -= whole;
+            finalAmount += whole;
+        }
         
         // 組隊音效只聽自己：經驗數字全隊共用，但這支函式每人都會被叫到，聲音不在這裡播。單機由經驗球自己播
         this.experience += finalAmount;

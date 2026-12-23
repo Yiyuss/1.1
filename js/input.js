@@ -12,6 +12,11 @@ function isPhonePlayDevice() {
 }
 window.isPhonePlayDevice = isPhonePlayDevice;
 
+// 管理員快捷鍵只給作者自己的電腦用（開始本地測試.bat 或直接開檔案）。
+// 看的是網址，不用記得上傳前關掉；放上網站後自動失效，挑戰和防禦的 Ctrl+M 也看這個。
+const ADMIN_LOCAL = location.protocol === 'file:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+Object.defineProperty(window, 'ADMIN_LOCAL', { value: ADMIN_LOCAL, writable: false, configurable: false });
+
 // 其他模式的手機鈕會來登記。離開模式要清掉，避免生存誤觸。
 function clearPhoneModeHooks(mode) {
     if (!window.phoneModeHooks) return;
@@ -61,9 +66,10 @@ const Input = {
             // 注意：
             // - Ctrl+P / Ctrl+I / Ctrl+O 皆有瀏覽器預設快捷鍵，需 preventDefault。
             // - 使用 e.repeat 防止按住鍵時連續觸發。
+            // - 只在作者自己的電腦有效（ADMIN_LOCAL）。網站上這幾組鍵還給瀏覽器。
             // ============================================================================
             const isCtrl = !!(e.ctrlKey || e.metaKey);
-            if (isCtrl) {
+            if (ADMIN_LOCAL && isCtrl) {
                 const k = (e.key || '').toLowerCase();
                 if (k === 'p' || k === 'i' || k === 'm' || k === 'o') {
                     if (e.repeat) return;
@@ -135,6 +141,11 @@ const Input = {
         // 監聽按鍵釋放事件
         window.addEventListener('keyup', (e) => {
             this.keys[e.key] = false;
+            // 按住 d 時碰到 Shift 或大寫鎖定，放開送來的是 D。大小寫一起放開，否則人會一直走
+            if (typeof e.key === 'string' && e.key.length === 1) {
+                this.keys[e.key.toLowerCase()] = false;
+                this.keys[e.key.toUpperCase()] = false;
+            }
         });
         
         // 禁止右鍵與非左鍵點擊（避免觸發瀏覽器選單或異常行為）
