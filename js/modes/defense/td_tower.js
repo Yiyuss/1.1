@@ -50,22 +50,35 @@ class TDTower {
         this.x = x;
         this.y = y;
         this.config = config.TOWERS[type];
+        this.perk = config.PERK || {};                              // 選到的角色的特長
+        const own = this.own = (this.perk.tower || {})[type] || {}; // 只加在這種塔的部分
         
         // 基礎屬性
         this.level = 0;
-        this.damage = this.config.damage;
+        this.damage = Math.round(this.config.damage * (own.dmg || 1));
         this.range = this.config.range;
-        this.fireRate = this.config.fireRate;
+        this.fireRate = Math.round(this.config.fireRate / (own.rate || 1));
         this.lastFireTime = 0;
+        // 會跟著升級變的數值一律存在這座塔自己身上。this.config 是同種塔共用的，寫進去會改到別座
+        this.splashRadius = this.config.splashRadius || 0;
+        this.slowEffect = this.config.slowEffect || 0;
+        this.slowDuration = (this.config.slowDuration || 0) * (own.slowTime || 1);
+        this.buff = this.config.buff || 0;
+        this.branch = null;      // 'A' / 'B'
+        this.mod = {};           // 選定的分支內容
+        this.boost = 0;          // 音箱給的傷害加成
+        this.haste = 0;          // 音箱給的射速加成
+        this.stunUntil = 0;
+        this.shots = 0;
         
         // 建造狀態
         this.isBuilding = true;
-        this.buildStartTime = Date.now();
-        this.buildEndTime = this.buildStartTime + (this.config.buildTime * 1000);
+        this.buildStartTime = TDClock.now();
+        this.buildEndTime = this.buildStartTime + (this.config.buildTime * 1000 * (this.perk.build || 1));
         
         // 目標
         this.target = null;
-        this.targetPriority = 'nearest'; // nearest, strongest, weakest, fastest
+        this.targetPriority = 'nearest'; // 見 TDRules.PRIORITY，塔的面板可以換
         
         // 視覺效果
         this.sprite = null;
@@ -83,7 +96,8 @@ class TDTower {
             'ARROW': TD_CONFIG.SOUNDS.ARROW_SHOOT,
             'MAGIC': TD_CONFIG.SOUNDS.MAGIC_SHOOT,
             'SLOW': TD_CONFIG.SOUNDS.ICE_SHOOT, // 冰凍塔使用ICE音效
-            'ICE': TD_CONFIG.SOUNDS.ICE_SHOOT
+            'ICE': TD_CONFIG.SOUNDS.ICE_SHOOT,
+            'CANNON': TD_CONFIG.SOUNDS.MAGIC_SHOOT
         };
         return soundMap[type] || 'button_click2';
     }
@@ -113,19 +127,23 @@ class TDTower {
             }
             return; // 建造中不能攻擊
         }
+        if (this.type === 'SPEAKER' || this.stunUntil > currentTime) return;
+        if (currentTime < this.lastFireTime + this.fireRate / (1 + this.haste)) return;
         
         // 尋找目標
         this.findTarget(enemyManager);
         
         // 攻擊
-        if (this.target && currentTime >= this.lastFireTime + this.fireRate) {
+        if (this.target) {
             this.fire(currentTime);
         }
     }
     
     // 尋找目標
     findTarget(enemyManager) {
-        const enemies = enemyManager.getEnemiesInRange(this.x, this.y, this.range);
+        const near = this.config.minRange || 0;
+        let enemies = enemyManager.getEnemiesInRange(this.x, this.y, this.range);
+        if (near) enemies = enemies.filter(e => TDDist.beyond(e.x, e.y, this.x, this.y, near));
         
         if (enemies.length === 0) {
             this.target = null;
@@ -134,7 +152,10 @@ class TDTower {
         
         switch (this.targetPriority) {
             case 'nearest':
-                this.target = enemyManager.getNearestEnemy(this.x, this.y, this.range);
+                this.target = this.nearestOf(enemies);
+                break;
+            case 'first':
+                this.target = enemies.reduce((a, b) => b.stepsLeft() < a.stepsLeft() ? b : a);
                 break;
             case 'strongest':
                 this.target = enemies.reduce((strongest, enemy) => 
@@ -152,13 +173,19 @@ class TDTower {
                 );
                 break;
             default:
-                this.target = enemyManager.getNearestEnemy(this.x, this.y, this.range);
+                this.target = this.nearestOf(enemies);
         }
         
         // 檢查目標是否仍在範圍內
         if (this.target && TDDist.beyond(this.target.x, this.target.y, this.x, this.y, this.range)) {
             this.target = null;
         }
+    }
+    
+    nearestOf(list) {
+        let best = null, d = Infinity;
+        for (const e of list) { const q = TDDist.sq(e.x, e.y, this.x, this.y); if (q < d) { d = q; best = e; } }
+        return best;
     }
     
     /**
@@ -178,20 +205,22 @@ class TDTower {
         // 預測目標位置（考慮目標移動速度，提高命中率）
         const dx = this.target.x - this.x;
         const dy = this.target.y - this.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
+        const distance = Math.sqrt(dx * dx + dy * dy) || 1;
         const timeToTarget = distance / this.config.projectileSpeed;
         
         // 預測目標未來位置（基於當前速度）
-        const predictedX = this.target.x + (this.target.speed * this.target.slowEffect * (dx / distance) * timeToTarget * 0.001);
-        const predictedY = this.target.y + (this.target.speed * this.target.slowEffect * (dy / distance) * timeToTarget * 0.001);
+        const predictedX = this.target.x + (this.target.speed * (dx / distance) * timeToTarget * 0.001);
+        const predictedY = this.target.y + (this.target.speed * (dy / distance) * timeToTarget * 0.001);
         
+        const m = this.mod;
+        for (let shot = 0; shot < (m.shots || 1); shot++) {
         // 創建彈藥（使用預測位置）
         const projectile = new TDProjectile(
-            this.x,
-            this.y,
+            this.x + shot * 16,
+            this.y - shot * 10,
             predictedX,
             predictedY,
-            this.damage,
+            this.damage * (1 + this.boost),
             this.config.projectileSpeed,
             this.config.projectileType,
             this.config,
@@ -199,17 +228,21 @@ class TDTower {
         );
         
         // 特殊效果
-        if (this.config.splashRadius) {
-            projectile.splashRadius = this.config.splashRadius;
-        }
-        if (this.config.slowEffect) {
-            projectile.slowEffect = this.config.slowEffect;
-            projectile.slowDuration = this.config.slowDuration;
-        }
+        projectile.splashRadius = this.splashRadius;
+        projectile.slowEffect = this.slowEffect;
+        projectile.slowDuration = this.slowDuration;
+        projectile.pierce = m.pierce || 1;
+        projectile.pierceArmor = !!m.pierceArmor;
+        projectile.burn = m.burn || 0;
+        projectile.stun = m.stun || 0;
+        projectile.frost = m.frost || 0;
+        this.shots++;
+        projectile.freeze = m.freezeEvery && this.shots % m.freezeEvery === 0 ? m.freeze : 0;
         
         // 發射彈藥
         if (this.onFire) {
             this.onFire(projectile);
+        }
         }
         
         // 播放射擊音效
@@ -223,24 +256,35 @@ class TDTower {
     }
     
     // 升級
-    upgrade() {
+    // 下一級是不是要先二選一
+    needBranch() {
+        return !this.branch && this.level === TDRules.BRANCH_AT && !!this.config.branches;
+    }
+    
+    upgrade(branch) {
         if (this.level >= this.config.upgrades.length) return false;
+        if (this.needBranch()) {
+            if (!this.config.branches[branch]) return false;
+            this.branch = branch;
+            this.mod = this.config.branches[branch];
+        }
         
-        const upgrade = this.config.upgrades[this.level];
+        const u = this.config.upgrades[this.level], m = this.mod, own = this.own;
         this.level++;
         
-        // 應用升級屬性
-        if (upgrade.damage !== undefined) this.damage = upgrade.damage;
-        if (upgrade.range !== undefined) this.range = upgrade.range;
-        if (upgrade.fireRate !== undefined) this.fireRate = upgrade.fireRate;
-        if (upgrade.splashRadius !== undefined) this.config.splashRadius = upgrade.splashRadius;
-        if (upgrade.slowEffect !== undefined) this.config.slowEffect = upgrade.slowEffect;
-        if (upgrade.slowDuration !== undefined) this.config.slowDuration = upgrade.slowDuration;
+        // 應用升級屬性（分支是在原本的數值上再乘）
+        if (u.damage !== undefined) this.damage = Math.round(u.damage * (m.dmg || 1) * (own.dmg || 1));
+        if (u.range !== undefined) this.range = u.range;
+        if (u.fireRate !== undefined) this.fireRate = Math.round(u.fireRate * (m.rate || 1) / (own.rate || 1));
+        if (u.splashRadius !== undefined) this.splashRadius = Math.round(u.splashRadius * (m.splash || 1));
+        if (u.slowEffect !== undefined) this.slowEffect = u.slowEffect;
+        if (u.slowDuration !== undefined) this.slowDuration = u.slowDuration * (own.slowTime || 1);
+        if (u.buff !== undefined) this.buff = u.buff * (m.buffMul || 1);
         
         // 進入建造狀態（升級需要時間）
         this.isBuilding = true;
-        this.buildStartTime = Date.now();
-        this.buildEndTime = this.buildStartTime + (this.config.buildTime * 1000 * 0.5); // 升級時間減半
+        this.buildStartTime = TDClock.now();
+        this.buildEndTime = this.buildStartTime + (this.config.buildTime * 1000 * 0.5 * (this.perk.build || 1)); // 升級時間減半
         
         return true;
     }
@@ -248,7 +292,7 @@ class TDTower {
     // 獲取升級成本
     getUpgradeCost() {
         if (this.level >= this.config.upgrades.length) return 0;
-        return this.config.upgrades[this.level].cost;
+        return Math.round(this.config.upgrades[this.level].cost * (this.perk.upgradeCost || 1));
     }
     
     // 獲取出售價格
@@ -260,11 +304,12 @@ class TDTower {
     
     // 渲染防禦塔
     render(ctx, resources) {
-        // 根據 sprite 路徑推導資源鍵（支援 .png/.gif）
-        const baseName = this.sprite.src
+        this.renderStand(ctx);
+        const art = this.config.art ? TDArt.art(this.config.art) : null;
+        const baseName = art ? '' : this.sprite.src
             .replace('assets/images/', '')
             .replace(/\.(png|gif)$/i, '');
-        const image =
+        const image = art ||
             resources.getImage(baseName) ||
             resources.getImage(baseName + '.gif') ||
             resources.getImage(baseName + '.png');
@@ -291,19 +336,17 @@ class TDTower {
         
         // 建造中的透明度效果
         if (this.isBuilding) {
-            const buildProgress = (Date.now() - this.buildStartTime) / (this.buildEndTime - this.buildStartTime);
+            const buildProgress = Math.min(1, (TDClock.now() - this.buildStartTime) / (this.buildEndTime - this.buildStartTime));
             ctx.globalAlpha = 0.3 + (buildProgress * 0.7);
-        }
-        
-        // 繪製防禦塔光環效果
-        if (!this.isBuilding && this.level > 0) {
-            this.renderTowerAura(ctx);
         }
         
         // 繪製防禦塔
         // 瑪格麗特（SLOW）與森森鈴蘭（MAGIC）本體改由 GIF 透過 TDGifOverlay 顯示，
         // 這裡不再畫靜態塔身，避免與 GIF 疊成兩層。
-        if (this.type !== 'SLOW' && this.type !== 'MAGIC') {
+        if (art) {
+            const kick = TDClock.now() - this.lastFireTime < 140 ? 3 : 0;
+            ctx.drawImage(art, this.x - art.artW / 2, this.y - art.artH / 2 - 6 + kick, art.artW, art.artH);
+        } else if (this.type !== 'SLOW' && this.type !== 'MAGIC') {
             ctx.drawImage(
                 image,
                 this.x - this.sprite.width / 2,
@@ -316,11 +359,6 @@ class TDTower {
         // 繪製射程範圍（調試用）
         if (this.showRange) {
             this.renderRange(ctx);
-        }
-        
-        // 繪製等級指示器
-        if (this.level > 0) {
-            this.renderLevelIndicator(ctx);
         }
         
         // 繪製建造進度
@@ -340,39 +378,20 @@ class TDTower {
         ctx.stroke();
     }
     
-    // 渲染防禦塔光環效果
-    renderTowerAura(ctx) {
-        const auraColor = this.getAuraColorByType();
-        const pulseIntensity = 0.3 + 0.2 * Math.sin(Date.now() * 0.005);
-        
-        ctx.strokeStyle = auraColor.replace('rgba', 'rgba').replace(')', `, ${pulseIntensity})`);
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(this.x, this.y, this.config.size * 0.8, 0, Math.PI * 2);
-        ctx.stroke();
-    }
-    
-    // 根據塔類型獲取光環顏色
-    getAuraColorByType() {
-        const colorMap = {
-            'ARROW': 'rgba(255, 215, 0)', // 金色
-            'MAGIC': 'rgba(147, 0, 211)',  // 紫色
-            'SLOW': 'rgba(0, 191, 255)'    // 深天藍
-        };
-        return colorMap[this.type] || 'rgba(255, 255, 255)';
-    }
-    
-    // 渲染等級指示器
-    renderLevelIndicator(ctx) {
-        ctx.fillStyle = '#FFD700';
-        ctx.font = '12px Arial';
-        ctx.textAlign = 'center';
-        ctx.fillText(`Lv.${this.level}`, this.x, this.y - 20);
+    // 腳下的台座和等級菱形（等級越高越亮，選了分支換顏色）。烤成小圖再貼，現畫的話 30 座塔一格要 25 毫秒
+    renderStand(ctx) {
+        const x = Math.round(this.x), y = Math.round(this.y);
+        ctx.drawImage(TDArt.stand(this.type, this.level, this.branch), x - 38, y + 6);
+        if (this.type === 'SPEAKER' && !this.isBuilding) {
+            const t = (TDClock.now() % 1600) / 1600;
+            ctx.save(); ctx.globalAlpha = (1 - t) * 0.35; ctx.strokeStyle = '#b79bff'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.arc(x, y, this.range * t, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+        }
     }
     
     // 渲染建造進度
     renderBuildProgress(ctx) {
-        const buildProgress = (Date.now() - this.buildStartTime) / (this.buildEndTime - this.buildStartTime);
+        const buildProgress = Math.min(1, (TDClock.now() - this.buildStartTime) / (this.buildEndTime - this.buildStartTime));
         const barWidth = 30;
         const barHeight = 4;
         // 建造進度條放在塔（或 GIF 本體）正下方一點，避免被圖片擋住
@@ -429,13 +448,15 @@ class TDProjectile {
         const dy = targetY - startY;
         const distance = Math.sqrt(dx * dx + dy * dy);
         
-        this.vx = (dx / distance) * speed;
-        this.vy = (dy / distance) * speed;
+        this.vx = (dx / (distance || 1)) * speed;
+        this.vy = (dy / (distance || 1)) * speed;
         
         // 特效
         this.splashRadius = 0;
         this.slowEffect = 0;
         this.slowDuration = 0;
+        this.pierce = 1;
+        this.hitList = [];
         
         // 狀態
         this.isActive = true;
@@ -447,6 +468,22 @@ class TDProjectile {
     update(deltaTime, enemies, currentTime) {
         if (!this.isActive || this.hasHit) return;
         
+        // 糖果砲彈從空中飛過去，落地才爆，不會被路上的怪擋住
+        if (this.type === 'candy') {
+            const e = this.targetEnemy;
+            if (e && e.isAlive) { this.targetX = e.x; this.targetY = e.y; }
+            const dx = this.targetX - this.x, dy = this.targetY - this.y, d = Math.sqrt(dx * dx + dy * dy), step = this.speed * deltaTime / 1000;
+            if (this.total === undefined) this.total = d || 1;
+            this.left = d;
+            if (d <= step + 2) {
+                this.x = this.targetX; this.y = this.targetY;
+                this.hit(null, enemies, currentTime);
+                this.hasHit = true;
+                this.isActive = false;
+            } else { this.x += dx / d * step; this.y += dy / d * step; }
+            return;
+        }
+        
         // 如果目標敵人存在且存活，進行輕微追蹤（提高命中率）
         if (this.targetEnemy && this.targetEnemy.isAlive) {
             const dx = this.targetEnemy.x - this.x;
@@ -454,7 +491,7 @@ class TDProjectile {
             
             // 如果距離很近，直接朝目標移動（追蹤模式）
             if (TDDist.closerThan(this.targetEnemy.x, this.targetEnemy.y, this.x, this.y, 200)) {
-                const turnRate = 0.15; // 轉向速率
+                const turnRate = 1 - Math.pow(0.85, deltaTime / 16); // 轉向速率，每秒轉多少跟螢幕更新次數無關
                 const targetAngle = Math.atan2(dy, dx);
                 const currentAngle = Math.atan2(this.vy, this.vx);
                 let angleDiff = targetAngle - currentAngle;
@@ -478,8 +515,12 @@ class TDProjectile {
         const hitEnemy = this.checkHit(enemies);
         if (hitEnemy) {
             this.hit(hitEnemy, enemies, currentTime);
-            this.hasHit = true;
-            this.isActive = false;
+            this.hitList.push(hitEnemy);
+            this.targetEnemy = null; // 穿過去之後直直飛
+            if (this.hitList.length >= this.pierce) {
+                this.hasHit = true;
+                this.isActive = false;
+            }
         }
         
         // 檢查是否超出範圍
@@ -491,7 +532,7 @@ class TDProjectile {
     // 檢查碰撞（使用更大的碰撞半徑提高命中率）
     checkHit(enemies) {
         for (const enemy of enemies) {
-            if (!enemy.isAlive) continue;
+            if (!enemy.isAlive || this.hitList.includes(enemy)) continue;
             
             // 使用子彈碰撞半徑 + 敵人碰撞半徑，提高命中率
             const totalRadius = this.collisionRadius + enemy.getCollisionRadius();
@@ -585,11 +626,7 @@ class TDProjectile {
                         isCrit,
                         finalDamage: finalDamage  // 傳遞已計算的傷害值
                     });
-                    
-                    // 減速效果
-                    if (this.slowEffect > 0) {
-                        enemy.applySlow(this.slowEffect, this.slowDuration, currentTime);
-                    }
+                    this.addStatus(enemy, base, currentTime);
             });
         } else {
             // 單體傷害（洛可洛斯特 - ARROW塔，或瑪格麗特 - SLOW塔）
@@ -608,14 +645,21 @@ class TDProjectile {
                 dirY,
                 camera,
                 isCrit,
+                pierceArmor: this.pierceArmor,
                 finalDamage: finalDamage  // 傳遞已計算的傷害值
             });
-            
-            // 減速效果
-            if (this.slowEffect > 0) {
-                mainTarget.applySlow(this.slowEffect, this.slowDuration, currentTime);
-            }
+            this.addStatus(mainTarget, this.damage, currentTime);
+            if (this.frost) allEnemies.forEach(e => { if (e.isAlive && e !== mainTarget && TDDist.within(e.x, e.y, this.x, this.y, this.frost)) this.addStatus(e, 0, currentTime); });
         }
+    }
+    
+    // 減速、冰凍、燃燒、暈眩。大魔王不會被凍住，暈眩也只有一半
+    addStatus(e, base, now) {
+        if (!e.isAlive) return;
+        if (this.slowEffect > 0) e.applySlow(this.slowEffect, this.slowDuration, now);
+        if (this.freeze && !e.isKing && !e.enemyConfig.noSlow) e.freezeUntil = now + this.freeze;
+        if (this.stun && !e.isKing) e.freezeUntil = Math.max(e.freezeUntil, now + this.stun);
+        if (this.burn) { e.burnUntil = now + 3000; e.burnDps = Math.max(e.burnDps, base * this.burn / 3); }
     }
     
     // 檢查是否超出範圍 - 使用正確的世界尺寸
@@ -635,6 +679,14 @@ class TDProjectile {
         
         // 根據類型繪製不同的彈藥
         switch (this.type) {
+            case 'candy': {
+                const up = Math.sin(Math.max(0, Math.min(1, 1 - (this.left || 0) / (this.total || 1))) * Math.PI) * 60;
+                ctx.fillStyle = 'rgba(50,30,60,.25)'; ctx.beginPath(); ctx.ellipse(this.x, this.y, 9, 4, 0, 0, 7); ctx.fill();
+                ctx.fillStyle = '#7a3350'; ctx.beginPath(); ctx.arc(this.x, this.y - up, 10, 0, 7); ctx.fill();
+                ctx.fillStyle = '#ff8fb4'; ctx.beginPath(); ctx.arc(this.x, this.y - up, 8, 0, 7); ctx.fill();
+                ctx.fillStyle = '#ffe3ec'; ctx.beginPath(); ctx.arc(this.x - 3, this.y - up - 3, 3, 0, 7); ctx.fill();
+                break;
+            }
             case 'arrow':
                 this.renderArrow(ctx);
                 break;
@@ -849,7 +901,15 @@ class TDTowerManager {
     }
     
     // 更新所有防禦塔
-    update(currentTime, enemyManager) {
+    update(currentTime, enemyManager, deltaTime = 16) {
+        // 音箱的加成：同時吃到好幾座時只取最高的
+        for (const t of this.towers) { t.boost = 0; t.haste = 0; }
+        for (const s of this.towers) {
+            if (s.type !== 'SPEAKER' || s.isBuilding || s.stunUntil > currentTime) continue;
+            for (const t of this.towers) if (t !== s && TDDist.within(t.x, t.y, s.x, s.y, s.range)) { t.boost = Math.max(t.boost, s.buff); t.haste = Math.max(t.haste, s.mod.haste || 0); }
+        }
+        // 厄倫蒂兒的特長：站在旁邊就加，跟音箱可以相加
+        if (this.star) for (const t of this.towers) if (TDDist.within(t.x, t.y, this.star.x, this.star.y, this.star.r)) t.boost += this.star.v;
         // 更新防禦塔
         this.towers.forEach(tower => {
             tower.update(currentTime, enemyManager);
@@ -858,7 +918,7 @@ class TDTowerManager {
         // 更新彈藥
         for (let i = this.projectiles.length - 1; i >= 0; i--) {
             const projectile = this.projectiles[i];
-            projectile.update(16, enemyManager.enemies, currentTime); // 假設16ms幀時間
+            projectile.update(deltaTime, enemyManager.enemies, currentTime);
             
             if (!projectile.isActive) {
                 this.projectiles.splice(i, 1);
@@ -931,7 +991,8 @@ class TDTowerManager {
     }
     
     // 升級防禦塔
-    upgradeTower(tower) {
+    upgradeTower(tower, branch) {
+        if (tower.needBranch() && !branch) return false; // 要先選分支
         const cost = tower.getUpgradeCost();
         if (cost === 0) return false; // 已達到最高等級
         
@@ -939,7 +1000,7 @@ class TDTowerManager {
             return false; // 資金不足
         }
         
-        const success = tower.upgrade();
+        const success = tower.upgrade(branch);
         if (!success) {
             this.gameState.addGold(cost); // 退還金幣
             return false;
@@ -1011,6 +1072,7 @@ class TDTowerManager {
     
     // 清除所有防禦塔
     clear() {
+        this.towers.forEach(t => this.map.removeTower(t.x, t.y)); // 格子也要空出來，不然重玩時蓋不了
         this.towers = [];
         this.projectiles = [];
     }

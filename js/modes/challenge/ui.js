@@ -84,6 +84,7 @@
       try { this._startCoins = (typeof SaveService !== 'undefined' && SaveService.getCoins) ? (SaveService.getCoins()||0) : 0; } catch(_) { this._startCoins = 0; }
       // 重置失敗旗標與清理殘留覆蓋層，避免重新進入後立即觸發失敗
       try { this._failed = false; } catch(_){}
+      this._graze = 0;
       try { const ov = document.getElementById('challenge-end-overlay'); if (ov) ov.remove(); } catch(_){}
       try { const ov2 = document.getElementById('challenge-failure-overlay'); if (ov2) ov2.remove(); } catch(_){}
 
@@ -117,8 +118,11 @@
         };
         try { if (typeof BuffSystem !== 'undefined' && BuffSystem.initPlayerBuffs) BuffSystem.initPlayerBuffs(this._playerGhost); } catch(_){ }
         try { if (typeof BuffSystem !== 'undefined' && BuffSystem.applyBuffsFromTalents) BuffSystem.applyBuffsFromTalents(this._playerGhost); } catch(_){ }
+        // 角色特長（CONFIG.CHARACTERS 的 challengePerk）
+        const perk = window.ChallengeExtra.perk();
+        if (perk.regen) this._playerGhost.healthRegenSpeedMultiplier = (this._playerGhost.healthRegenSpeedMultiplier || 1) * perk.regen;
         // 套用後的最大生命值
-        const hpMax = this._playerGhost.maxHealth || hpBase;
+        const hpMax = (this._playerGhost.maxHealth || hpBase) + (perk.hp || 0);
         this._state.hpMax = hpMax; this._state.hp = hpMax;
         this._state.enMax = enMax; this._state.en = 0; // 初始能量與生存一致：0 開始累積
         this._state.exp = 0; this._state.expMax = 100; // 固定 100
@@ -242,6 +246,11 @@
         }, { capture: true });
       }
 
+      try {
+        this._menuAct = { resume: () => this.closeMenu(), home: () => { window.ChallengeExtra.finish('leave', window.CHALLENGE_BOSS); this._returnToMenu(); } };
+        window.ModeHud.addMenuButtons('challenge', this._menuAct);
+      } catch(_) {}
+
       this.showHUD();
       // 確保進入時選單為關閉，Bars 不被暫停（避免首次載入需按 ESC 才開始）
       try {
@@ -265,6 +274,7 @@
 
     openMenu(){
       const menu = $('#challenge-menu'); if (menu) menu.classList.remove('hidden');
+      if (this._menuAct && this._menuAct.reset) this._menuAct.reset();
       // 點擊音效
       try { if (typeof AudioManager !== 'undefined' && AudioManager.playSound) { AudioManager.playSound('button_click'); } } catch(_) {}
       // 計時器暫停補償：標記暫停起點
@@ -317,6 +327,15 @@
       } catch(_) {}
     },
 
+    // 選好難度後才知道保命天賦要不要關（修羅）。角色特長照舊
+    applyDifficulty(){
+      if (window.ChallengeExtra.diff().guard !== false) return;
+      const s = this._state;
+      s.hpMax = s.hp = CONFIG.PLAYER.MAX_HEALTH + (window.ChallengeExtra.perk().hp || 0);
+      this._playerGhost.damageReductionFlat = 0;
+      this._renderBars();
+    },
+
     setBars({ hp, hpMax, exp, expMax, en, enMax }){
       if (Number.isFinite(hp)) this._state.hp = hp;
       if (Number.isFinite(hpMax)) this._state.hpMax = hpMax;
@@ -330,11 +349,11 @@
     // 受到傷害：僅標記失敗，結束流程由挑戰主循環統一觸發本地覆蓋層
     applyDamage(amount){
       try {
-        const dmg = Math.max(0, Math.floor(amount||0));
+        const dmg = Math.max(0, Math.floor((amount||0) * window.ChallengeExtra.diff().hurt));
         
         // 迴避強化天賦 + 角色基礎迴避：挑戰模式所有角色最高15%
         let dodgeRate = 0;
-        if (typeof TalentSystem !== 'undefined' && TalentSystem.getTalentLevel) {
+        if (window.ChallengeExtra.diff().guard !== false && typeof TalentSystem !== 'undefined' && TalentSystem.getTalentLevel) {
           const dodgeLv = TalentSystem.getTalentLevel('dodge_enhance');
           if (dodgeLv > 0 && TalentSystem.tieredTalents && TalentSystem.tieredTalents.dodge_enhance) {
             const cfg = TalentSystem.tieredTalents.dodge_enhance;
@@ -436,8 +455,10 @@
           const wEl = document.getElementById('game-over-exp'); if (wEl) wEl.textContent = '—';
         }
 
-        // 寫入持久化存儲供成就系統使用（不改既有鍵名）
-        try {
+        window.ChallengeExtra.showResult(screenEl);
+
+        // 寫入持久化存儲供成就系統使用（不改既有鍵名）。練習不算
+        if (!window.ChallengeExtra.practice()) try {
           const lastTimeKey = 'challenge_last_time';
           const lastCoinsKey = 'challenge_last_coins';
           const lastResultKey = 'challenge_last_result';
@@ -471,13 +492,16 @@
             const p = videoEl.play();
             if (p && typeof p.catch === 'function') {
               p.catch(() => {
-                const playOnClick = () => { try { videoEl.play(); } catch(_){} document.removeEventListener('click', playOnClick); };
+                const playOnClick = () => { try { if (!screenEl.classList.contains('hidden')) videoEl.play().catch(() => {}); } catch(_){} };
                 document.addEventListener('click', playOnClick, { once: true });
               });
             }
           } catch(_){}
           // 結束後自動返回主選單（無返回按鈕）
-          videoEl.addEventListener('ended', () => { try { this._returnToMenu(); } catch(_){} }, { once: true });
+          this._dropVideoEnd();
+          const onEnd = () => { try { this._returnToMenu(); } catch(_){} };
+          videoEl.addEventListener('ended', onEnd, { once: true });
+          this._videoEnd = { el: videoEl, fn: onEnd };
         }
       } catch(_){}
     },
@@ -485,7 +509,11 @@
     // 保留舊介面入口：改為轉呼叫生存樣式結算覆蓋層（使用挑戰數據）
     showFailureScreen(){ try { if (typeof window.ChallengeUI !== 'undefined' && typeof window.ChallengeUI.showSurvivalSettlement === 'function') window.ChallengeUI.showSurvivalSettlement('failure'); } catch(_){} },
 
+    // 按「再來一次」就不等影片播完，要把播完回大廳的動作拿掉
+    _dropVideoEnd(){ const v = this._videoEnd; if (v) v.el.removeEventListener('ended', v.fn); this._videoEnd = null; },
+
     _returnToMenu(){
+      this._dropVideoEnd();
       // 結束挑戰模式並回到主選單；全程不調用生存模式 UI
       try { if (typeof AudioManager !== 'undefined' && AudioManager.stopAllMusic) AudioManager.stopAllMusic(); } catch(_){}
       try { const ov = document.getElementById('challenge-end-overlay'); if (ov) ov.remove(); } catch(_){}
@@ -555,22 +583,26 @@
     },
 
     _renderBars(){
+      // 有變才寫，不然每一格都會讓瀏覽器重排
+      const put = (e, t) => { if (e && e.textContent !== t) e.textContent = t; };
+      const wide = (e, v) => { if (e && e.style.width !== v) e.style.width = v; };
       const s = this._state;
       const hpPct = s.hpMax > 0 ? Math.max(0, Math.min(100, Math.round(100 * s.hp / s.hpMax))) : 0;
       const expPct = s.expMax > 0 ? Math.max(0, Math.min(100, Math.round(100 * s.exp / s.expMax))) : 0;
       const enPct = s.enMax > 0 ? Math.max(0, Math.min(100, Math.round(100 * s.en / s.enMax))) : 0;
-      const hf = $('#challenge-health-fill'); if (hf) hf.style.width = hpPct + '%';
-      const xf = $('#challenge-exp-fill'); if (xf) xf.style.width = expPct + '%';
-      const ef = $('#challenge-energy-fill'); if (ef) ef.style.width = enPct + '%';
-      const ht = $('#challenge-health-text'); if (ht) ht.textContent = `${Math.max(0, Math.floor(s.hp))}/${Math.max(0, Math.floor(s.hpMax))}`;
-      const xt = $('#challenge-exp-text'); if (xt) xt.textContent = `${Math.max(0, Math.floor(s.exp))}/${Math.max(0, Math.floor(s.expMax))}`;
-      const et = $('#challenge-energy-text'); if (et) et.textContent = `${Math.max(0, Math.floor(s.en))}/${Math.max(0, Math.floor(s.enMax))}`;
+      const hf = $('#challenge-health-fill'); wide(hf, hpPct + '%');
+      const xf = $('#challenge-exp-fill'); wide(xf, expPct + '%');
+      const ef = $('#challenge-energy-fill'); wide(ef, enPct + '%');
+      const ht = $('#challenge-health-text'); put(ht, `${Math.max(0, Math.floor(s.hp))}/${Math.max(0, Math.floor(s.hpMax))}`);
+      const xt = $('#challenge-exp-text'); put(xt, `${Math.max(0, Math.floor(s.exp))}/${Math.max(0, Math.floor(s.expMax))}`);
+      const et = $('#challenge-energy-text'); put(et, `${Math.max(0, Math.floor(s.en))}/${Math.max(0, Math.floor(s.enMax))}`);
     },
 
     // 小幅增加能量，並更新 HUD（僅挑戰模式用）
     gainEnergy(amount){
       try {
-        const add = Math.max(0, Number(amount)||0);
+        // 只有擦彈會走這裡。CHG-0392 起給兩倍，貼著子彈飛才划算
+        const add = Math.max(0, Number(amount)||0) * 2 * (window.ChallengeExtra.perk().graze || 1);
         this._state.en = Math.min(this._state.enMax, this._state.en + add);
         this._renderBars();
       } catch(_) {}
@@ -578,6 +610,7 @@
 
     // 擦彈提示：在玩家周邊短暫顯示光環粒子效果（正確跟隨視口縮放/旋轉）
     registerGraze(x, y){
+      this._graze = (this._graze || 0) + 1;
       try {
         // 優先使用 #viewport（玩家 GIF 疊加層所在），確保座標系一致
         const viewport = document.getElementById('viewport');
@@ -653,12 +686,13 @@
 
         const s = this._state;
         // 能量：每秒 + ENERGY_REGEN，封頂 MAX
-        s.en = Math.min(s.enMax, s.en + ENERGY_REGEN * (dt / 1000));
+        s.en = Math.min(s.enMax, s.en + ENERGY_REGEN * (window.ChallengeExtra.perk().en || 1) * (dt / 1000));
+        window.ChallengeExtra.tick();
 
         // 生命：每（5000/回血速度倍率）毫秒 +1，封頂 Max
         const mul = (this._playerGhost && Number.isFinite(this._playerGhost.healthRegenSpeedMultiplier)) ? Math.max(1.0, this._playerGhost.healthRegenSpeedMultiplier) : 1.0;
         if (!this._healthAcc) this._healthAcc = 0;
-        if (s.hp < s.hpMax) {
+        if (s.hp < s.hpMax && window.ChallengeExtra.diff().heal) {
           const effectiveInterval = HEALTH_TICK_MS / mul;
           this._healthAcc += dt;
           if (this._healthAcc >= effectiveInterval) {
@@ -698,7 +732,7 @@
             elapsedMs -= Math.max(0, now - this._timerPauseStart);
           }
           const sec = Math.floor(elapsedMs / 1000);
-          const el = $('#challenge-timer'); if (el) el.textContent = fmtTime(sec);
+          const el = $('#challenge-timer'); const t = fmtTime(sec); if (el && el.textContent !== t) el.textContent = t;
         } catch(_) {}
       };
       tick();
@@ -793,11 +827,10 @@
       const list = $('#challenge-talents-list'); if (!list) return;
       list.innerHTML = '';
       try {
-        // 與生存模式相同的顯示順序
-        const orderedIds = [
-          'hp_boost','defense_boost','speed_boost','pickup_range_boost','damage_boost',
-          'damage_specialization','crit_enhance','regen_speed_boost','experience_boost','levelup_action_charges','dodge_enhance'
-        ];
+        // 只列在挑戰真的有作用的（表在 docs/ai/TALENTS.md）。修羅不算保命的那四個
+        const orderedIds = window.ChallengeExtra.diff().guard === false
+          ? ['speed_boost','pickup_range_boost','experience_boost']
+          : ['hp_boost','defense_boost','speed_boost','pickup_range_boost','regen_speed_boost','experience_boost','dodge_enhance'];
         // 僅顯示已解鎖（等級 > 0）之天賦，並沿用最高階描述
         const getLv = (id) => (typeof TalentSystem !== 'undefined' && TalentSystem.getTalentLevel) ? (TalentSystem.getTalentLevel(id) || 0) : 0;
         const getDesc = (id) => {

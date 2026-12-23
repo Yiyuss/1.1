@@ -126,6 +126,14 @@
     _queue: [],
     _rafScheduled: false,
     _elPool: [],
+    // 顯示開關（ESC 選單）。自己一個鍵，不進主存檔
+    ENABLED_KEY: 'show_damage_numbers',
+    enabled: (function(){ try { return localStorage.getItem('show_damage_numbers') !== '0'; } catch (_) { return true; } })(),
+    setEnabled(on){
+      this.enabled = !!on;
+      try { localStorage.setItem(this.ENABLED_KEY, on ? '1' : '0'); } catch (_) {}
+      if (!on) { this._queue.length = 0; if (this._layer) this._layer.textContent = ''; } // 正在飄的一起收掉
+    },
 
     ensureLayer(){
       if (this._layer && this._layer.isConnected) return this._layer;
@@ -183,6 +191,7 @@
      * - DOM 上限與每敵人節流避免大量同幀命中造成停滯；不影響任何數值與行為，只影響「顯示密度」。
      */
     async show(value, x, y, isCrit, opts){
+      if (!this.enabled) return;
       this._queue.push({ value, x, y, isCrit, opts });
       if (!this._rafScheduled) {
         this._rafScheduled = true;

@@ -1,0 +1,275 @@
+/* 手機橫放專用排版。只有 html.phone-play（真手機）而且橫放、高度 560px 以下才會套用。
+   電腦、平板直放都不受影響。要改手機的樣子改這裡，不要改 style.css 的通用類。 */
+
+/* ===== 共用 ===== */
+html.phone-play .screen > .char-card-wrap { width: 100vw; height: 100vh; max-height: none; box-sizing: border-box; border-radius: 0; border: 0; padding: 10px calc(14px + env(safe-area-inset-right)) 10px calc(14px + env(safe-area-inset-left)); }
+
+/* ===== 開始頁：左邊說明、右邊 LOGO 和選單，一頁看完 ===== */
+html.phone-play #start-screen { overflow: hidden; }
+html.phone-play #start-screen .start-card { width: 100vw; height: 100vh; max-height: none; border-radius: 0; box-sizing: border-box; overflow: hidden; padding: 10px calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left)); }
+html.phone-play #start-screen .start-grid { height: 100%; grid-template-columns: minmax(0, 1fr) 270px; grid-template-rows: auto minmax(0, 1fr); gap: 6px 16px; align-items: stretch; }
+html.phone-play #start-screen .start-main { display: contents; }
+html.phone-play #start-screen .start-illustration { display: none; }
+html.phone-play #start-screen .start-header { grid-column: 2; grid-row: 1; margin: 0; padding: 0; width: auto; height: auto; justify-content: center; transform: none; }
+html.phone-play #start-screen .start-logo { width: auto; height: 96px; max-width: 100%; margin: 0; object-fit: contain; }
+html.phone-play #start-screen .content-window { grid-column: 1; grid-row: 1 / 3; width: auto; height: auto; max-height: none; min-height: 0; margin: 0; box-sizing: border-box; overflow: auto; }
+html.phone-play #start-screen .start-menu { grid-column: 2; grid-row: 2; margin: 0; width: auto; transform: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: center; }
+html.phone-play #start-screen .menu-btn { width: 100%; min-height: 44px; padding: 6px 4px; font-size: 14px; border-radius: 12px; box-sizing: border-box; }
+html.phone-play #start-screen .menu-btn.primary { grid-column: 1 / -1; min-height: 52px; font-size: 19px; border-radius: 14px; }
+html.phone-play #start-screen #backup-button { grid-column: 1 / -1; }
+
+/* ===== 選角：左邊頭像、右邊介紹和確定鈕 ===== */
+html.phone-play #character-select-screen .char-card-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 280px; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px 14px; overflow: hidden; }
+html.phone-play #character-select-screen .top-left-icon-btn { position: static; grid-column: 2; grid-row: 1; justify-self: end; width: 58px; }
+html.phone-play #character-select-screen .char-title { grid-column: 1; grid-row: 1; margin: 0; padding: 4px 12px; font-size: 20px; align-self: center; justify-self: start; width: auto; }
+html.phone-play #character-select-screen .char-subtitle, html.phone-play #character-select-screen .char-hint { display: none; }
+html.phone-play #character-select-screen .char-grid { grid-column: 1; grid-row: 2 / 4; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 8px; overflow: auto; align-content: start; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 2px; }
+html.phone-play #character-select-screen .char-slot.empty { display: none; }
+html.phone-play #character-select-screen .char-card.phone-picked { outline: 3px solid #ffd86b; outline-offset: -3px; }
+html.phone-play #character-select-screen .char-preview { grid-column: 2; grid-row: 2; margin: 0; display: block; overflow: auto; padding: 10px; border-radius: 12px; background: rgba(8, 24, 40, .55); }
+html.phone-play #character-select-screen .char-preview-image { float: left; width: 84px; margin: 0 10px 6px 0; }
+html.phone-play #character-select-screen .char-preview-name { font-size: 17px; margin-bottom: 4px; }
+html.phone-play #character-select-screen .char-preview-desc { font-size: 13px; line-height: 1.5; }
+html.phone-play #character-select-screen .char-preview-skills { font-size: 12px; clear: both; }
+.phone-go { display: none; }
+html.phone-play .phone-go { display: block; min-height: 48px; border: 0; border-radius: 14px; background: #f2b84b; color: #2a1c08; font: 700 18px "Microsoft JhengHei", "PingFang TC", sans-serif; }
+html.phone-play .phone-go:disabled { background: rgba(255, 255, 255, .16); color: rgba(255, 255, 255, .55); }
+html.phone-play #phone-char-go { grid-column: 2; grid-row: 3; }
+
+/* ===== 選圖：模式一欄、地圖兩排、介紹在右 ===== */
+html.phone-play #map-select-screen .map-card-wrap { overflow: hidden; }
+html.phone-play #map-select-screen .map-layout { height: 100%; grid-template-columns: 116px minmax(0, 1fr); gap: 12px; align-items: stretch; }
+html.phone-play #map-select-screen .map-menu { padding: 0; gap: 6px; border: 0; background: none; justify-content: space-between; min-height: 0; }
+html.phone-play #map-select-screen .menu-title-image { display: none; }
+html.phone-play #map-select-screen .mode-btn { flex: 1 1 0; min-height: 0; padding: 0 6px; font-size: 15px; border-radius: 10px; }
+html.phone-play #map-select-screen .mode-btn.primary { background: #f2b84b; border-color: #f2b84b; color: #2a1c08; font-weight: 700; }
+html.phone-play #map-select-screen .map-main { grid-template-columns: minmax(0, 1fr) 210px; gap: 12px; min-height: 0; }
+html.phone-play #map-select-screen .map-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 8px; min-height: 0; height: 100%; }
+html.phone-play #map-select-screen .map-card { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+html.phone-play #map-select-screen .map-card img { flex: 1 1 0; min-height: 0; width: 100%; height: auto; object-fit: cover; }
+html.phone-play #map-select-screen .map-card.phone-picked { outline: 3px solid #ffd86b; outline-offset: -3px; }
+html.phone-play #map-select-screen .map-info { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-height: 0; padding: 44px 0 0; border: 0; background: none; }
+html.phone-play #map-select-screen .map-preview { display: none; }
+html.phone-play #map-select-screen .map-desc { flex: 1 1 0; min-height: 0; overflow: auto; font-size: 14px; line-height: 1.6; padding: 10px; border-radius: 12px; background: rgba(8, 24, 40, .55); }
+html.phone-play #map-select-screen .return-btn { top: 10px; right: calc(14px + env(safe-area-inset-right)); min-width: 74px; min-height: 36px; padding: 4px 14px; font-size: 15px; }
+
+/* ===== 遊戲中的按鈕：圓形、放在黑邊上，盡量不擋畫面 ===== */
+html.phone-play #phone-pause-btn, html.phone-play #phone-mode-menu, html.phone-play #phone-ult-btn, html.phone-play #phone-view-near, html.phone-play #phone-view-far,
+html.phone-play #phone-challenge-fire, html.phone-play #phone-challenge-dash, html.phone-play #phone-challenge-focus, html.phone-play #phone-defense-cancel {
+  width: 58px; height: 58px; min-height: 0; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .7); background: rgba(22, 30, 44, .78); font-size: 15px; line-height: 1; white-space: nowrap; }
+html.phone-play #phone-pause-btn, html.phone-play #phone-mode-menu { width: 52px; height: 52px; font-size: 14px; }
+html.phone-play #phone-ult-btn { width: 72px; height: 72px; font-size: 18px; }
+html.phone-play #phone-ult-btn.is-ready { background: #f2b84b; border-color: #fff3d0; color: #2a1c08; }
+html.phone-play #phone-view-near, html.phone-play #phone-view-far { width: 46px; height: 46px; }
+html.phone-play #phone-view-near { right: calc(25px + env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom)); }
+html.phone-play #phone-view-far { right: calc(25px + env(safe-area-inset-right)); bottom: calc(150px + env(safe-area-inset-bottom)); }
+html.phone-play #phone-challenge-fire { width: 72px; height: 72px; }
+html.phone-play #phone-challenge-dash { right: calc(94px + env(safe-area-inset-right)); }
+html.phone-play #phone-challenge-focus { right: calc(20px + env(safe-area-inset-right)); bottom: calc(96px + env(safe-area-inset-bottom)); }
+html.phone-play #phone-challenge-fire.is-on, html.phone-play #phone-challenge-focus.is-on { background: rgba(0, 120, 220, .92); }
+html.phone-play .hidden { display: none !important; }
+
+/* ===== 暫停頁 ===== */
+html.phone-play #skills-menu { width: min(620px, 92vw); max-height: 88vh; padding: 12px 16px; }
+html.phone-play #skills-menu .skills-hint { display: none; }
+html.phone-play #skills-menu .skills-title { font-size: 20px; margin: 0 90px 14px; line-height: 32px; }
+html.phone-play #skills-menu .skills-toggle-btn { min-height: 42px; font-size: 15px; }
+html.phone-play #phone-skills-close { min-height: 40px; padding: 4px 16px; font-size: 15px; border-radius: 12px; }
+
+/* ===== 主線：冒險村莊 ===== */
+html.phone-play #main-mode-ui { width: 158px !important; padding: 7px 9px !important; top: 8px !important; right: 8px !important; font-size: 13px !important; border-width: 1px !important; background: rgba(34, 26, 18, .82) !important; }
+html.phone-play #main-mode-ui > div:first-child, html.phone-play .v-keys, html.phone-play .v-track .v-q ~ .v-q { display: none; }
+html.phone-play #main-mode-ui > div { margin-top: 0 !important; }
+html.phone-play .v-track { margin-top: 5px !important; padding-top: 5px; font-size: 12px; }
+html.phone-play .v-q { margin-bottom: 5px; }
+html.phone-play .v-open { min-height: 36px; padding: 4px; font-size: 14px; }
+html.phone-play .v-hint { left: auto; right: 10px; bottom: 12px; transform: none; pointer-events: auto; min-height: 52px; padding: 0 20px; display: flex; align-items: center; border-radius: 26px; background: #c8803a; border-color: #ffd08a; font-size: 16px; font-weight: 700; }
+html.phone-play .v-toast { top: 10px; left: 38%; font-size: 14px; padding: 7px 14px; }
+html.phone-play .v-note { bottom: 14px; padding: 12px 16px; font-size: 14px; line-height: 1.6; }
+html.phone-play .main-dialogue-box { padding-bottom: 8px; justify-content: flex-end; padding-right: calc(8px + env(safe-area-inset-right)); box-sizing: border-box; }
+html.phone-play .dialogue-container { width: 64vw; max-width: none; margin: 0; padding: 12px 16px; border-radius: 14px; box-sizing: border-box; background: rgba(34, 26, 18, .94); border: 2px solid #c9a56a; }
+html.phone-play .main-dialogue-box .dialogue-text { font-size: 16px; line-height: 1.5; min-height: 48px; margin-bottom: 10px; }
+html.phone-play .main-dialogue-box .dialogue-buttons { gap: 8px; flex-direction: row; }
+html.phone-play .main-dialogue-box .dialogue-btn { min-height: 42px; padding: 4px 13px; font-size: 15px; border-radius: 12px; }
+html.phone-play .v-name { font-size: 17px; margin-bottom: 5px; gap: 10px; }
+html.phone-play .v-name span { font-size: 12px; }
+html.phone-play .dialogue-portrait, html.phone-play .dialogue-portrait-margaret { left: calc(4px + env(safe-area-inset-left)); bottom: 0; }
+html.phone-play .dialogue-portrait-img { width: auto; height: 82vh; max-width: 40vw; object-fit: contain; object-position: 50% 100%; }
+html.phone-play .v-panel { width: 96%; height: 94%; padding: 10px 14px; border-width: 4px; }
+html.phone-play .v-panel h2 { font-size: 19px; }
+html.phone-play .v-panel nav { margin: 6px 0; }
+html.phone-play .v-panel nav button { min-height: 38px; padding: 4px 16px; font-size: 15px; }
+html.phone-play .v-panel section { font-size: 14px; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+html.phone-play .v-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+html.phone-play .v-card { padding: 6px; gap: 8px; }
+html.phone-play .v-face { width: 50px; height: 50px; }
+html.phone-play .main-menu-card { max-height: 92vh; overflow: auto; padding: 14px 22px; }
+html.phone-play .main-menu-title { font-size: 20px; margin-bottom: 8px; }
+html.phone-play .p-panel { width: 96%; max-height: 96%; padding: 10px 16px; border-width: 4px; }
+html.phone-play .p-panel h2 { font-size: 18px; margin: 0 0 4px; }
+html.phone-play .p-stage { height: 128px; }
+html.phone-play .p-say { min-height: 24px; margin: 6px 0; font-size: 15px; }
+html.phone-play .p-act { min-height: 50px; }
+
+/* ===== 開始頁最後一排、天賦、成就 ===== */
+html.phone-play #start-screen #backup-button { grid-column: auto; }
+html.phone-play #talent-select-screen .char-title, html.phone-play #achievements-screen .char-title { font-size: 20px; padding: 4px 14px; margin-bottom: 6px; }
+html.phone-play #talent-select-screen .char-subtitle, html.phone-play #achievements-screen .char-subtitle { font-size: 13px; padding: 3px 10px; margin-bottom: 8px; }
+html.phone-play #talent-select-screen .char-grid { gap: 8px; }
+html.phone-play #achievements-screen #achievements-back { min-height: 38px; padding: 4px 14px; border-radius: 10px; border: 1px solid rgba(160, 190, 240, .45); background: rgba(25, 28, 36, .75); color: #cfe7ff; font-size: 15px; }
+
+/* ===== 塔防：左上血條、右上戰況、下面塔，各縮一點就不會疊在一起 ===== */
+html.phone-play #defense-left { transform: scale(.6); transform-origin: 0 0; }
+html.phone-play #td-dom-ui .td-top-hud { left: auto !important; right: 8px !important; transform: scale(.58) !important; transform-origin: 100% 0 !important; }
+html.phone-play #defense-right { top: 46px !important; right: 12px !important; transform: scale(.8); transform-origin: 100% 0; }
+html.phone-play #td-dom-ui .td-start-btn { left: auto !important; right: 76px !important; top: 46px !important; transform: none !important; width: 112px !important; height: 42px !important; min-height: 0; padding: 0 !important; font-size: 16px !important; }
+html.phone-play #td-dom-ui .td-build-bar { left: auto !important; right: 8px !important; transform: scale(.65) !important; transform-origin: 100% 100% !important; bottom: 6px !important; }
+html.phone-play #td-dom-ui .td-tower-panel, html.phone-play #td-dom-ui .td-base-panel { top: 42px !important; right: 8px !important; transform: scale(.7); transform-origin: 100% 0; z-index: 4; }
+html.phone-play .tx-next { left: 8px; top: 64px; transform: scale(.68); transform-origin: 0 0; }
+html.phone-play .tx-map { left: 6px; bottom: 6px; transform: scale(.48); transform-origin: 0 100%; }
+html.phone-play .tx-speed { right: 196px; top: 46px; height: 42px; min-width: 84px; }
+html.phone-play .tx-diff { right: 76px; top: 94px; }
+html.phone-play .tx-king { top: 92px; width: 240px; font-size: 13px; }
+html.phone-play .tx-say { top: 128px; font-size: 14px; }
+html.phone-play .tx-pick { gap: 8px; }
+html.phone-play .tx-pick h2 { font-size: 20px; }
+html.phone-play .tx-cards { gap: 8px; width: 96%; }
+html.phone-play .tx-card { flex: 1 1 0; width: auto; min-width: 0; min-height: 210px; padding-bottom: 8px; }
+html.phone-play .tx-card h3 { font-size: 18px; padding: 6px 10px; }
+html.phone-play .tx-card ul { margin: 6px 8px; padding-left: 14px; font-size: 12.5px; line-height: 1.45; }
+html.phone-play .tx-card p { margin: 0 8px; font-size: 12px; }
+
+/* ===== 村莊小遊戲：按鈕固定高度，畫面讓給舞台 ===== */
+html.phone-play .p-panel { height: 94%; max-height: none; }
+html.phone-play .p-stage { flex: 1 1 auto; height: auto; margin-top: 4px; }
+html.phone-play .p-act, html.phone-play .p-top { flex: 0 0 auto; min-height: 56px; }
+html.phone-play .p-row { flex-wrap: nowrap; }
+html.phone-play .p-row > button { flex: 1 1 0; }
+
+/* 主線選單：兩顆按鈕並排，不用捲 */
+html.phone-play .main-menu-section { margin-bottom: 10px; }
+html.phone-play .main-menu-buttons { flex-direction: row; gap: 10px; margin-top: 10px; }
+html.phone-play .main-menu-btn { flex: 1 1 0; min-height: 48px; padding: 6px 8px; margin: 0; }
+
+/* ===== 升級選單：選項在左、能力值在右、確定在右下，一頁看完 ===== */
+html.phone-play #level-up-menu { width: 640px; max-width: 95%; max-height: 95%; box-sizing: border-box; padding: 8px 12px 10px; border-width: 1px; overflow: hidden; display: flex; flex-direction: column; background: rgba(8, 10, 16, .93); }
+html.phone-play #level-up-menu h2 { font-size: 20px; margin: 0 0 6px; height: 38px; line-height: 38px; }
+html.phone-play #level-up-menu .lum-columns { display: grid; grid-template-columns: minmax(0, 1fr) 176px; gap: 12px; margin: 0; min-height: 0; flex: 1 1 auto; align-items: stretch; }
+html.phone-play #level-up-menu .lum-options { display: contents; }
+html.phone-play #level-up-menu .lum-actions { position: absolute; top: -40px; right: 0; margin: 0; display: flex; gap: 6px; width: auto; }
+html.phone-play #level-up-menu .lum-actions .action-btn { min-height: 36px; padding: 4px 12px; font-size: 14px; border-radius: 10px; }
+html.phone-play #level-up-menu #upgrade-options { grid-column: 1; grid-row: 1; min-height: 0; overflow: auto; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+html.phone-play #level-up-menu .upgrade-option { width: auto; margin: 0; padding: 3px 10px; min-height: 58px; flex: 0 0 auto; box-sizing: border-box; font-size: 14px; }
+html.phone-play #level-up-menu .lum-sidebar { grid-column: 2; grid-row: 1; margin: 0 0 62px; width: auto; display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; align-self: start; box-sizing: border-box; }
+html.phone-play #level-up-menu .lum-sidebar .stat-row { font-size: 13px; padding: 1px 0; }
+html.phone-play #level-up-menu .lum-sidebar .stat-value { font-size: 13px; padding: 1px 6px; }
+html.phone-play #phone-upgrade-confirm { left: auto; right: calc(50% - 306px); bottom: 32px; transform: none; width: 172px; min-height: 52px; border-radius: 14px; border: 0; background: #f2b84b; color: #2a1c08; font-size: 19px; }
+
+/* ===== 生存：單人／組隊。說明在左，暱稱和按鈕在右 ===== */
+html.phone-play #survival-online-select-screen .select-card, html.phone-play #survival-online-lobby-screen .select-card { width: 100vw; max-width: none; height: 100vh; max-height: none; box-sizing: border-box; border-radius: 0; border: 0; overflow: auto; padding: 12px calc(18px + env(safe-area-inset-right)) 12px calc(18px + env(safe-area-inset-left)); }
+html.phone-play #survival-online-select-screen .select-card { display: grid; grid-template-columns: minmax(0, 1fr) 290px; grid-template-rows: auto auto 1fr auto; gap: 8px 18px; overflow: hidden; }
+html.phone-play #survival-online-select-screen .select-title { grid-column: 2; grid-row: 1; font-size: 22px; margin: 0; }
+html.phone-play #survival-online-select-screen .map-desc { grid-column: 1; grid-row: 1 / -1; margin: 0 !important; text-align: left !important; font-size: 14px; line-height: 1.45; overflow: auto; padding: 10px 14px; border-radius: 12px; background: rgba(8, 24, 40, .55); }
+html.phone-play #survival-online-select-screen .select-card > div:nth-of-type(2) { grid-column: 2; grid-row: 2; margin: 0 !important; gap: 6px !important; }
+html.phone-play #survival-online-select-screen .select-card > .select-actions:nth-of-type(3) { grid-column: 2; grid-row: 3; align-content: end; margin: 0; }
+html.phone-play #survival-online-select-screen .select-card > .select-actions:nth-of-type(4) { grid-column: 2; grid-row: 4; margin: 0 !important; }
+html.phone-play #survival-online-select-screen .select-actions button { width: 100%; min-height: 46px; }
+html.phone-play #survival-online-lobby-screen .select-title { font-size: 20px; margin: 0 0 4px; }
+html.phone-play #survival-online-lobby-screen .map-desc { font-size: 13px; line-height: 1.5; }
+html.phone-play #survival-online-lobby-screen .content { padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .05); }
+html.phone-play #survival-online-members { font-size: 14px; }
+
+/* 這幾頁本來是瀏覽器預設的小按鈕小欄位，手指按不準 */
+html.phone-play #survival-online-select-screen button, html.phone-play #survival-online-lobby-screen button {
+  min-height: 42px; padding: 6px 16px; border-radius: 12px; border: 1px solid rgba(160, 190, 240, .45); background: rgba(40, 56, 78, .9); color: #e6f2ff; font: 700 15px "Microsoft JhengHei", "PingFang TC", sans-serif; touch-action: manipulation; }
+html.phone-play #survival-online-select-screen button.primary, html.phone-play #survival-online-lobby-screen button.primary { background: #f2b84b; border-color: #f2b84b; color: #2a1c08; }
+html.phone-play #survival-online-select-screen button:disabled, html.phone-play #survival-online-lobby-screen button:disabled { opacity: .45; }
+html.phone-play #survival-online-select-screen input, html.phone-play #survival-online-lobby-screen input, html.phone-play #survival-online-lobby-screen select {
+  min-height: 42px; box-sizing: border-box; padding: 6px 12px; border-radius: 10px; border: 1px solid rgba(160, 190, 240, .45); background: #14202c; color: #fff; font-size: 16px !important; }
+
+/* ===== 備份畫面 ===== */
+html.phone-play .bk-card { width: 100%; height: 100%; max-height: none; border-radius: 0; padding: 10px calc(22px + env(safe-area-inset-right)) 14px calc(22px + env(safe-area-inset-left)); font-size: 15px; }
+html.phone-play .bk-head h1 { font-size: 21px; }
+html.phone-play .bk-card .bk-now { margin: 2px 0 8px; }
+html.phone-play .bk-main { padding: 10px 16px 14px; }
+html.phone-play .bk-main h2 { font-size: 18px; }
+html.phone-play .bk-row { margin-top: 10px; }
+html.phone-play .bk-card button.go { min-height: 50px; font-size: 18px; }
+
+/* ===== 難度（宇宙、支部）：標題和按鈕都要在畫面裡 ===== */
+html.phone-play #desert-difficulty-select-screen .select-card { width: 100vw; max-width: 760px; height: 100vh !important; min-height: 0 !important; max-height: none; box-sizing: border-box; padding: 6px 12px 10px; display: flex; flex-direction: column; overflow: hidden; }
+html.phone-play #desert-difficulty-select-screen .select-title { font-size: 16px; line-height: 1.3; margin: 0 0 4px; padding: 0; flex: 0 0 auto; }
+html.phone-play #desert-difficulty-select-screen .diff-grid { flex: 1 1 0; min-height: 0 !important; height: auto !important; }
+html.phone-play #desert-difficulty-select-screen .diff-card { min-height: 0 !important; height: 100% !important; padding: 10px 14px 60px; box-sizing: border-box; }
+html.phone-play #desert-difficulty-select-screen .diff-card .diff-label { font-size: 22px; top: 10px; margin: 0; }
+html.phone-play #desert-difficulty-select-screen .diff-card .diff-intro { font-size: 13px; line-height: 1.4; }
+html.phone-play [id$="-legend"] { display: none; }
+
+/* ===== 主線第三批 ===== */
+html.phone-play .l-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+html.phone-play .l-item { min-height: 62px; padding: 5px 9px; font-size: 15px; grid-template-columns: 44px 1fr auto; }
+html.phone-play .l-item > img, html.phone-play .l-pic { max-width: 42px; max-height: 44px; width: auto; height: auto; }
+html.phone-play .l-pic { width: 42px; height: 42px; }
+html.phone-play .l-tk { font-size: 14px; }
+html.phone-play .l-map { height: 178px; margin-bottom: 6px; }
+html.phone-play .l-map button { min-width: 104px; min-height: 44px; padding: 3px 8px; font-size: 14px; border-width: 2px; }
+html.phone-play .l-map button small { font-size: 11px; }
+html.phone-play .l-bar { bottom: 6px; font-size: 13px; }
+html.phone-play .l-bar.open { width: 22.5%; padding: 5px; bottom: 4px; max-height: 58%; }
+html.phone-play .l-list { gap: 4px; }
+html.phone-play .l-list button { width: calc(50% - 2px); height: 58px; font-size: 12px; padding: 2px; }
+html.phone-play .l-list img { max-width: 46px; max-height: 32px; }
+html.phone-play .l-row { gap: 4px; }
+html.phone-play .l-row button { padding: 4px 7px; min-height: 38px; }
+/* 防禦的大招鈕放在蓋塔列上面，不擋最右邊那座塔 */
+html.phone-play #phone-ult-btn.above-bar { bottom: calc(76px + env(safe-area-inset-bottom)); }
+/* 闖關：左下是方向鈕，暫停移到左上血量下面 */
+html.phone-play .stage-on #phone-mode-menu { bottom: auto; top: 58px; }
+
+/* 主線的樹和屋頂排序會蓋過按鈕，按鈕放到村莊的東西上面、對話框下面 */
+html.phone-play #phone-mode-menu { z-index: 9000; }
+/* 闖關選單：按鈕放最上面，不用往下捲；手機沒有 ESC */
+html.phone-play #stage-menu { display: flex; flex-direction: column; max-height: 92vh; padding: 12px 16px; box-sizing: border-box; }
+html.phone-play #stage-menu.hidden { display: none; }
+html.phone-play #stage-menu > * { flex: 0 0 auto; }
+html.phone-play #stage-menu #stage-menu-btns { order: -1; margin: 0 0 10px !important; }
+html.phone-play #stage-menu .skills-title { display: none; }
+html.phone-play #stage-menu .skills-hint, html.phone-play #defense-menu .skills-hint, html.phone-play #challenge-menu .skills-hint { display: none; }
+/* 防禦、挑戰選單：跟闖關一樣，按鈕放最上面 */
+html.phone-play #defense-menu, html.phone-play #challenge-menu { display: flex; flex-direction: column; box-sizing: border-box; max-height: 88vh; padding: 12px 16px; }
+html.phone-play #defense-menu.hidden, html.phone-play #challenge-menu.hidden { display: none; }
+html.phone-play #defense-menu > *, html.phone-play #challenge-menu > * { flex: 0 0 auto; }
+html.phone-play .mode-menu-btns { order: -1; margin: 0 0 10px; }
+html.phone-play #defense-menu .skills-title, html.phone-play #challenge-menu .skills-title { display: none; }
+
+/* ===== 挑戰：選難度、結算 ===== */
+html.phone-play.ch-picking #phone-mode-menu, html.phone-play.ch-picking #phone-challenge-fire, html.phone-play.ch-picking #phone-challenge-dash, html.phone-play.ch-picking #phone-challenge-focus { display: none !important; }
+html.phone-play .ch-pick { gap: 8px; }
+html.phone-play .ch-pick h2 { font-size: 18px; line-height: 38px; }
+html.phone-play .ch-home { position: absolute; top: 6px; right: 14px; min-height: 38px; padding: 4px 16px; font-size: 14px; }
+html.phone-play .ch-cards { width: 97%; gap: 8px; }
+html.phone-play .ch-card { flex: 1 1 0; width: auto; min-width: 0; padding-bottom: 10px; }
+html.phone-play .ch-card h3 { padding: 5px 10px; font-size: 17px; }
+html.phone-play .ch-card h3 small { font-size: 12px; }
+html.phone-play .ch-card ul { margin: 5px 8px; padding-left: 16px; font-size: 12.5px; line-height: 1.4; }
+html.phone-play .ch-card .ch-go { margin: 0 8px; min-height: 40px; font-size: 15px; }
+html.phone-play .ch-tip { margin: 5px 8px 3px; font-size: 11.5px; }
+html.phone-play .ch-phases { grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 0 8px; }
+html.phone-play .ch-phases button { min-height: 34px; }
+html.phone-play .ch-settle .game-over-summary, html.phone-play .ch-settle .victory-summary { padding: 10px 16px; }
+html.phone-play .ch-settle h2 { margin: 0 0 8px; font-size: 20px; }
+html.phone-play .ch-settle .summary-stats { flex-direction: row; }
+html.phone-play .ch-settle .summary-stat { flex: 1; }
+/* 手機左上角收小、不放頭像，不然會把魔王血條整個蓋住 */
+html.phone-play #challenge-avatar { display: none; }
+html.phone-play #challenge-left > div { gap: 3px !important; }
+html.phone-play #challenge-left .cbar-row { gap: 4px; font-size: 12px; }
+html.phone-play #challenge-left .cbar { width: 96px; height: 12px; border-width: 1px; }
+html.phone-play #challenge-left .cbar-text { min-width: 50px; }
+html.phone-play #challenge-left .ch-perk { max-width: 190px; font-size: 11.5px; }
+html.phone-play .ch-info { font-size: 12px; }
+html.phone-play #challenge-right { gap: 4px !important; }
+html.phone-play #challenge-timer { font-size: 17px !important; }
+html.phone-play #challenge-coins { display: none !important; }
+/* 更矮的手機：排不下就能往下滑 */
+html.phone-play .ch-pick { overflow-y: auto; justify-content: safe center; }

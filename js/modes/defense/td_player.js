@@ -364,8 +364,8 @@ class TDPlayer {
         }
 
         this.isBuilding = true;
-        this.buildStartTime = Date.now();
-        this.buildDuration = this.buildTarget.buildTime * 1000;
+        this.buildStartTime = TDClock.now();
+        this.buildDuration = this.buildTarget.buildTime * 1000 * ((this.fullConfig.PERK && this.fullConfig.PERK.build) || 1);
         this.isMoving = false;
         this.moveTarget = null;
     }
@@ -652,7 +652,7 @@ class TDPlayer {
     
     // 渲染建造進度
     renderBuildProgress(ctx) {
-        const buildProgress = (Date.now() - this.buildStartTime) / this.buildDuration;
+        const buildProgress = Math.min(1, (TDClock.now() - this.buildStartTime) / this.buildDuration);
         const barWidth = 40;
         const barHeight = 6;
         const barY = this.y - this.size / 2 - 15;

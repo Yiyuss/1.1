@@ -135,14 +135,14 @@ const TD_CONFIG = {
             projectileType: 'ice',
             // 塔本體仍使用靜態 PNG，冰凍特效交由 ICE.gif 疊加處理
             sprite: 'assets/images/lightning.png',
-            slowEffect: 0.5,                // 減速效果（50%）
+            slowEffect: 0.25,               // 被打中後只剩幾成速度（0.25＝剩 25%）。以前寫 0.5 卻乘了兩次，實際就是 25%
             slowDuration: 1000,             // 減速持續時間（1秒）
             upgrades: [
-                { cost: 200, damage: 30, range: 240, fireRate: 700, slowEffect: 0.5, slowDuration: 1500 },
-                { cost: 350, damage: 45, range: 280, fireRate: 600, slowEffect: 0.5, slowDuration: 2000 },
-                { cost: 500, damage: 60, range: 320, fireRate: 550, slowEffect: 0.55, slowDuration: 2200 },
-                { cost: 700, damage: 80, range: 360, fireRate: 500, slowEffect: 0.6, slowDuration: 2500 },
-                { cost: 900, damage: 100, range: 400, fireRate: 450, slowEffect: 0.6, slowDuration: 3000 }
+                { cost: 200, damage: 30, range: 240, fireRate: 700, slowEffect: 0.25, slowDuration: 1500 },
+                { cost: 350, damage: 45, range: 280, fireRate: 600, slowEffect: 0.25, slowDuration: 2000 },
+                { cost: 500, damage: 60, range: 320, fireRate: 550, slowEffect: 0.24, slowDuration: 2200 },
+                { cost: 700, damage: 80, range: 360, fireRate: 500, slowEffect: 0.22, slowDuration: 2500 },
+                { cost: 900, damage: 100, range: 400, fireRate: 450, slowEffect: 0.2, slowDuration: 3000 }
             ]
         }
     },
@@ -386,13 +386,15 @@ class TDGameState {
         return 0;
     }
     
-    constructor() {
+    // cfg 由 TDRules.build(地圖, 難度) 產生；沒給就用原始設定
+    constructor(cfg) {
+        this.cfg = cfg || TD_CONFIG;
         const baseGold = TD_CONFIG.RESOURCES.STARTING_GOLD;
         const talentBonus = TDGameState.getDefenseGoldBonus();
         this.gold = baseGold + talentBonus;
         this.wave = 0;
-        this.baseHealth = TD_CONFIG.BASE.MAX_HEALTH;
-        this.maxBaseHealth = TD_CONFIG.BASE.MAX_HEALTH;
+        this.baseHealth = this.cfg.BASE.MAX_HEALTH;
+        this.maxBaseHealth = this.cfg.BASE.MAX_HEALTH;
         this.score = 0;
         this.isWaveActive = false;
         this.waveTimer = 0;
@@ -487,7 +489,7 @@ class TDGameState {
         this.wave = waveIndex;
         this.isWaveActive = true;
         this.waveTimer = 0;
-        this.wavePrepTimer = TD_CONFIG.GAME.WAVE_PREP_TIME;
+        this.wavePrepTimer = this.cfg.GAME.WAVE_PREP_TIME;
         this.currentWaveEnemies = [];
         this.waveSpawnQueue = this.generateWaveSpawnQueue(waveIndex);
         this.lastSpawnTime = 0;
@@ -497,13 +499,14 @@ class TDGameState {
     
     // 生成波次生成隊列
     // 設計原則：
-    // 1. 整個波次的所有敵人（不論幾種）必須在 10 秒內全部生成完畢
-    // 2. 敵人平均分配到 4 條路徑（依照整體序號輪流分配 pathIndex）
+    // 1. 每隻都從出怪口走出來。以前是 10 秒內生完、後面的直接放到路中間；
+    //    現在照那時怪物走到主堡的疏密來排，所以難度差不多
+    // 2. 敵人依路線的比重 w 輪流分配（沒寫就平均）
     // 3. 多種怪物類型交錯出現，而不是先把某一種全部生成完再換下一種
     generateWaveSpawnQueue(waveIndex) {
-        const waveConfig = TD_CONFIG.WAVES[waveIndex];
-        const SPAWN_DURATION = 10000; // 10秒 = 10000毫秒
-        const NUM_PATHS = 4; // 4條路徑
+        const waveConfig = this.getWave(waveIndex);
+        const routes = this.cfg.MAPDEF && this.cfg.MAPDEF.routes;
+        const order = routes ? [].concat(...[0, 1, 2].map(k => routes.map((r, i) => (r.w || 1) > k ? i : -1).filter(i => i >= 0))) : [0, 1, 2, 3];
         
         // 計算總敵人數量
         let totalEnemies = 0;
@@ -513,6 +516,8 @@ class TDGameState {
         });
         if (totalEnemies <= 0) return [];
         
+        const perPath = totalEnemies * order.filter(i => i === order[0]).length / order.length;
+        const SPAWN_DURATION = Math.max(10 - 0.24 * perPath, 0.16 * perPath, 5) * 1000;
         // 每一個「全體序號」對應一個固定的生成時間
         const slotInterval = SPAWN_DURATION / totalEnemies; // 每隻敵人佔用的時間槽寬度（毫秒）
         
@@ -536,7 +541,7 @@ class TDGameState {
             const enemyType = group.type;
             remaining[groupIndex]--;
             
-            const pathIndex = globalIndex % NUM_PATHS;              // 4 條路輪流分配
+            const pathIndex = order[globalIndex % order.length];    // 各條路輪流分配
             const spawnTime = globalIndex * slotInterval;           // 線性平均分佈在 0~10000ms 之間
             
             queue.push({
@@ -550,17 +555,25 @@ class TDGameState {
             groupIndex = (groupIndex + 1) % enemyGroups.length;
         }
         
+        // 大魔王走在最後面，從第一條路出來
+        if (waveConfig.king) queue.push({ type: waveConfig.king, pathIndex: 0, spawnTime: SPAWN_DURATION + 500, spawned: false });
+        
         // 按生成時間排序（理論上已按時間順序加入，但保險再排一次）
         return queue.sort((a, b) => a.spawnTime - b.spawnTime);
+    }
+    
+    getWave(i) {
+        return this.cfg.getWave ? this.cfg.getWave(i) : TD_CONFIG.WAVES[i];
     }
     
     // 波次完成
     completeWave() {
         this.isWaveActive = false;
-        this.addGold(TD_CONFIG.WAVES[this.wave].reward);
-        this.score += TD_CONFIG.WAVES[this.wave].reward;
+        const reward = this.getWave(this.wave).reward;
+        this.addGold(reward);
+        this.score += reward;
         
-        if (this.wave >= TD_CONFIG.GAME.MAX_WAVES - 1) {
+        if (this.wave >= this.cfg.GAME.MAX_WAVES - 1) {
             this.isGameWon = true;
         } else {
             this.wave += 1;
@@ -573,8 +586,8 @@ class TDGameState {
         const talentBonus = TDGameState.getDefenseGoldBonus();
         this.gold = baseGold + talentBonus;
         this.wave = 0;
-        this.baseHealth = TD_CONFIG.BASE.MAX_HEALTH;
-        this.maxBaseHealth = TD_CONFIG.BASE.MAX_HEALTH;
+        this.baseHealth = this.cfg.BASE.MAX_HEALTH;
+        this.maxBaseHealth = this.cfg.BASE.MAX_HEALTH;
         this.score = 0;
         this.isWaveActive = false;
         this.waveTimer = 0;

@@ -333,3 +333,119 @@ canvas { display: block; cursor: none; }
     margin-top: 5px;
     text-align: center;
 }
+
+/* ===== 像素風介面（CHG-0364）。只換外觀，版面與 id 不變 ===== */
+:root { --ink: #1d1722; --panel: #2b2738; --panel-2: #37324a; --line: #56507a; --gold: #f6c93a; --text: #f4f1fa; --dim: #a9a3c0; }
+body { font-family: 'Microsoft JhengHei', 'Noto Sans TC', 'Segoe UI', sans-serif; }
+.hud-text, #info-container, #buff-container, #daynight-display { font-family: inherit; text-shadow: 1px 1px 0 var(--ink), -1px 1px 0 var(--ink), 1px -1px 0 var(--ink), -1px -1px 0 var(--ink), 0 2px 0 var(--ink); color: var(--text); }
+
+#hearts-container { top: 12px; left: 12px; gap: 2px; flex-wrap: wrap; max-width: 330px; }
+.heart, .heart.lost { width: 30px; height: 24px; background: var(--heart) center / 30px 24px no-repeat; transform: none; box-shadow: none; image-rendering: pixelated; }
+.heart.lost { background-image: var(--heart-off); }
+.heart::before, .heart::after { display: none; }
+#mana-container { top: 42px; left: 12px; }
+#mana-container div, #mana-container .mana { width: 25px; height: 23px; border: 0; border-radius: 0; background: var(--mana) center / 25px 23px no-repeat; image-rendering: pixelated; }
+#mana-container .mana.lost { background-image: var(--mana-off); }
+#info-container { top: 72px; left: 14px; font-size: 13px; line-height: 1.6; }
+#buff-container { top: 140px; left: 14px; font-size: 13px; color: #ffe2a0; }
+#fps-counter { top: auto; bottom: 8px; left: 10px; font-size: 11px; color: var(--dim); }
+#daynight-display { top: 10px; font-size: 16px; padding: 4px 14px; background: rgba(29, 23, 34, .72); border: 2px solid var(--line); border-radius: 4px; }
+
+#tutorial { background: rgba(29, 23, 34, .78); border: 2px solid var(--line); border-radius: 4px; padding: 8px 12px; font-size: 13px; line-height: 1.85; text-align: left; font-weight: 400; text-shadow: none; }
+#tutorial b { display: inline-block; min-width: 14px; padding: 0 5px; line-height: 1.5; text-align: center; font-size: 12px; color: var(--ink); background: #e6e2f2; border-radius: 3px; box-shadow: 0 2px 0 #8b84a8; }
+#tutorial .help-head { color: var(--gold); font-weight: 700; }
+#tutorial.closed .help-body { display: none; }
+
+#save-msg { background: rgba(29, 23, 34, .92); color: #b6f58a; border: 2px solid #6fce3f; border-radius: 4px; padding: 14px 24px; font-size: 20px; }
+#save-msg.quiet { top: auto; bottom: 84px; left: auto; right: 14px; transform: none; padding: 5px 12px; font-size: 13px; color: var(--text); border-color: var(--line); }
+
+#hotbar-container { bottom: 12px; gap: 3px; padding: 5px; background: rgba(29, 23, 34, .86); border: 2px solid var(--line); border-radius: 5px; box-shadow: 0 3px 0 var(--ink); }
+.slot { width: 40px; height: 40px; border: 2px solid #46405e; border-radius: 3px; background: #2b2738; box-shadow: inset 0 2px 0 rgba(0, 0, 0, .35); }
+.slot:hover { border-color: #8f87b4; }
+.slot.active { border-color: var(--gold); background: #4a4258; transform: translateY(-4px); box-shadow: 0 4px 0 var(--ink); }
+.slot .key { position: absolute; top: 0; left: 3px; font-size: 9px; font-weight: 700; color: #8f87b4; }
+.slot.active .key { color: var(--gold); }
+.slot .count { bottom: 0; right: 2px; font-size: 12px; font-weight: 700; text-shadow: 1px 1px 0 var(--ink), -1px 1px 0 var(--ink), 1px -1px 0 var(--ink), -1px -1px 0 var(--ink); }
+
+#crafting-menu, #chest-menu, #merchant-menu { background: var(--panel); border: 3px solid var(--line); border-radius: 6px; box-shadow: 0 0 0 3px var(--ink); color: var(--text); }
+#chest-menu, #merchant-menu { border-color: #b88a3a; }
+#crafting-menu { width: 560px; height: 420px; }
+.crafting-tabs { background: var(--ink); border-bottom: 3px solid var(--line); }
+.tab { background: transparent; color: var(--dim); border-right: 2px solid #332e44; }
+.tab:hover { background: #332e44; color: var(--text); }
+.tab.active { background: var(--panel); color: var(--gold); border-bottom: 3px solid var(--panel); margin-bottom: -3px; }
+#recipe-grid { grid-template-columns: repeat(auto-fill, 44px); grid-auto-rows: 44px; gap: 6px; padding: 12px; border-right: 3px solid var(--ink); align-content: start; }
+.recipe-slot, #chest-grid .slot, #merchant-grid > div { border: 2px solid #56507a; border-radius: 3px; background: var(--panel-2); }
+.recipe-slot { width: 40px; height: 40px; }
+.recipe-slot:hover { border-color: #fff; background: #4a4462; }
+.recipe-slot.selected { border-color: var(--gold); background: #544a5c; }
+/* 灰掉用一層色塊蓋。不要用 filter 或 opacity：底下的遊戲畫面每格都在動，幾十格一起重畫會掉到每秒 30 格 */
+.recipe-slot { position: relative; }
+.recipe-slot.cannot-craft { filter: none; opacity: 1; }
+.recipe-slot.cannot-craft::after { content: ''; position: absolute; inset: 0; background: rgba(36, 32, 49, .58); }
+#recipe-details, #merchant-details { background: #242031; }
+#detail-icon, #merchant-icon { border: 2px solid var(--line); border-radius: 4px; background: var(--ink); }
+#detail-name, #merchant-name, #merchant-menu h3 { color: var(--gold); }
+.cost-item.missing { color: #ff8a8a; }
+#craft-btn, #merchant-buy-btn { background: #4f9e3a; border-radius: 4px; box-shadow: 0 4px 0 #2c6424; }
+#craft-btn:hover:not(:disabled), #merchant-buy-btn:hover:not(:disabled) { background: #62b84a; }
+#craft-btn:active:not(:disabled), #merchant-buy-btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 #2c6424; }
+#craft-btn:disabled, #merchant-buy-btn:disabled { background: #4a4560; color: #9a94b2; box-shadow: 0 4px 0 #332e44; }
+#loading { background: linear-gradient(#141a3c, #3a3566); }
+.progress-bar { border-color: var(--line); background: var(--ink); }
+
+/* 死亡提示：蓋住畫面一下就淡掉，不擋操作 */
+#death-msg { position: fixed; inset: 0; z-index: 150; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none; opacity: 0; color: #ff8a8a; font-size: 44px; font-weight: 700; text-shadow: 0 3px 0 var(--ink), 2px 0 0 var(--ink), -2px 0 0 var(--ink); background: rgba(60, 10, 24, .6); }
+#death-msg span { font-size: 18px; color: var(--text); }
+#death-msg.show { animation: death-fade 2.2s ease-out; }
+@keyframes death-fade { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }
+
+/* 小地圖、大地圖、收起來的操作說明 */
+#minimap { position: absolute; top: 10px; right: 10px; width: 200px; height: 120px; border: 2px solid var(--line); border-radius: 4px; box-shadow: 0 0 0 2px var(--ink); background: #15131c; image-rendering: pixelated; cursor: pointer; pointer-events: auto; z-index: 11; }
+#minimap:hover { border-color: var(--gold); }
+#tutorial { top: 142px; right: 8px; z-index: 11; }
+#tutorial .help-head { pointer-events: auto; cursor: pointer; text-align: right; }
+#tutorial.closed { padding: 2px 8px; font-size: 12px; background: rgba(29, 23, 34, .6); }
+#world-map { display: none; position: absolute; inset: 5% 5% 84px; flex-direction: column; pointer-events: auto; z-index: 140; background: var(--panel); border: 3px solid var(--line); border-radius: 6px; box-shadow: 0 0 0 3px var(--ink); }
+.wm-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--ink); color: var(--gold); font-weight: 700; }
+.wm-head .wm-hint { margin-right: auto; color: var(--dim); font-size: 12px; font-weight: 400; }
+.wm-head button { min-width: 34px; height: 32px; padding: 0 10px; color: var(--text); background: var(--panel-2); border: 2px solid var(--line); border-radius: 4px; font: inherit; font-size: 13px; cursor: pointer; }
+.wm-head button:hover { border-color: var(--gold); }
+#world-map-canvas { flex: 1; min-height: 0; width: 100%; cursor: grab; touch-action: none; }
+#world-map-canvas:active { cursor: grabbing; }
+
+/* ===== 大改版的介面（CHG-0370） ===== */
+#adv-menu { position: absolute; top: 10px; right: 222px; z-index: 11; display: flex; flex-direction: column; gap: 5px; pointer-events: auto; }
+#adv-menu button, .bk-btns button, .bk-head button, .bk-row button { padding: 4px 9px; font: inherit; font-size: 12px; font-weight: 700; color: var(--gold); background: rgba(29, 23, 34, .78); border: 2px solid var(--line); border-radius: 4px; cursor: pointer; }
+#adv-menu button:hover, .bk-btns button:hover, .bk-head button:hover, .bk-row button:hover { border-color: var(--gold); }
+#adv-menu b { display: inline-block; min-width: 14px; padding: 0 4px; color: var(--ink); background: #e6e2f2; border-radius: 3px; }
+#quest-track { top: 140px; left: 14px; max-width: 300px; font-size: 13px; color: #ffe2a0; }
+#buff-container { top: 184px; }
+#boss-bar { display: none; position: absolute; top: 52px; left: 50%; width: min(440px, 46vw); transform: translateX(-50%); text-align: center; color: var(--text); font-size: 14px; font-weight: 700; text-shadow: 0 2px 0 var(--ink), 1px 0 0 var(--ink), -1px 0 0 var(--ink); }
+#boss-bar div { height: 14px; margin-top: 3px; padding: 2px; background: var(--ink); border: 2px solid #8a3a4a; border-radius: 3px; }
+#boss-bar i { display: block; height: 100%; background: linear-gradient(#ff7a7a, #c8283a); }
+#adv-toast { display: none; position: absolute; top: 104px; left: 50%; transform: translateX(-50%); z-index: 145; max-width: 80vw; padding: 9px 20px; text-align: center; color: var(--text); background: rgba(29, 23, 34, .93); border: 2px solid var(--gold); border-radius: 5px; }
+#adv-toast b { display: block; color: var(--gold); font-size: 17px; } #adv-toast span { font-size: 13px; }
+#adv-book { display: none; position: absolute; top: 8%; bottom: 84px; left: 50%; width: min(620px, 94vw); transform: translateX(-50%); flex-direction: column; pointer-events: auto; z-index: 139; background: var(--panel); border: 3px solid var(--line); border-radius: 6px; box-shadow: 0 0 0 3px var(--ink); color: var(--text); }
+#adv-book-close { width: 44px; color: var(--text); background: none; border: 0; font-size: 16px; cursor: pointer; }
+#adv-book-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; font-size: 14px; }
+.bk-row { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; margin-bottom: 7px; padding: 8px 12px; background: var(--panel-2); border-left: 4px solid var(--line); border-radius: 3px; }
+.bk-row span, .bk-stat span, .bk-head span, .bk-ach span { color: var(--dim); font-size: 13px; } .bk-row i { color: #ffe2a0; font-size: 13px; font-style: normal; }
+.bk-row.now { border-left-color: var(--gold); background: #453c55; } .bk-row.done { opacity: .62; border-left-color: #6fce3f; }
+.bk-gear, .bk-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; } .bk-head span { margin-right: auto; }
+.bk-stat { display: flex; flex-direction: column; margin-left: 8px; } .bk-stat b, .bk-head b { color: var(--gold); }
+.bk-grid { display: grid; grid-template-columns: repeat(auto-fill, 44px); gap: 6px; }
+.bk-ach { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; } .bk-ach > div { display: flex; flex-direction: column; padding: 7px 10px; background: var(--panel-2); border-radius: 3px; opacity: .6; } .bk-ach > .got { opacity: 1; } .bk-ach .got b { color: var(--gold); }
+#adv-book .slot, .slot { position: relative; } .slot .ghost { color: #6a648a; font-size: 11px; line-height: 36px; } .slot .dura { position: absolute; left: 0; bottom: 0; height: 3px; }
+#adv-book .slot { cursor: pointer; text-align: center; }
+.bk-btns { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
+.detail-fact { margin-top: 8px; color: #ffe2a0; font-size: 13px; }
+.ready-only { display: flex; align-items: center; gap: 4px; padding: 0 10px; font-size: 12px; color: var(--dim); cursor: pointer; white-space: nowrap; }
+#crafting-menu { width: 620px; } .bk-ach button { margin-top: 5px; padding: 3px 8px; font: inherit; font-size: 12px; font-weight: 700; color: var(--gold); background: var(--ink); border: 2px solid var(--line); border-radius: 4px; cursor: pointer; } .bk-ach button:disabled { color: var(--dim); cursor: default; }
+
+/* 世界難度與節日標籤（CHG-0372） */
+#tier-badge, #season-badge { position: absolute; top: 12px; padding: 3px 9px; font-size: 13px; font-weight: 700; background: rgba(29, 23, 34, .78); border: 2px solid var(--line); border-radius: 4px; white-space: nowrap; }
+#tier-badge { left: calc(50% + 76px); } #season-badge { display: none; right: calc(50% + 76px); color: #ffd24a; }
+.heart.gold { background-image: var(--heart-gold); }
+.bk-table { width: 100%; margin-bottom: 12px; border-collapse: collapse; font-size: 13px; } .bk-table th, .bk-table td { padding: 6px 8px; border: 2px solid var(--ink); background: var(--panel-2); text-align: center; vertical-align: top; } .bk-table th { width: 74px; color: var(--dim); font-weight: 400; } .bk-table td { width: 29%; } .bk-table .left { text-align: left; } .bk-table .here { background: #4d4460; } .bk-table .li { color: var(--dim); line-height: 1.55; } .bk-table .here .li { color: var(--text); } .bk-table .win { color: #8ee06a; } .bk-table .here .win { color: #8ee06a; } .bk-table .lock { color: var(--dim); font-size: 12px; }
+.bk-table button, .bk-row select { padding: 4px 10px; font: inherit; font-size: 13px; font-weight: 700; color: var(--gold); background: var(--ink); border: 2px solid var(--line); border-radius: 4px; cursor: pointer; }
